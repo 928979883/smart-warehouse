@@ -45,7 +45,8 @@ https://github.com/user-attachments/assets/c100f24e-c684-498b-a913-01fa0e48ea68
 - **🤖 自动化 AGV 闭环物料搬运**：7 台 AGV 小车沿地面导向线循环运转，模拟取货、重载运输、立库卸货与空车回流的完整搬运闭环，货箱颜色属性随车同步；
 - **🚚 工业货车与座舱细节透视**：透明物理玻璃车窗可看清方向盘、中控屏等内饰，PBR 清漆车身与防频闪车灯；
 - **📊 仓内全息遥测大屏**：场景内自发光大屏动态呈现 AGV 轨迹波形、冷库温度、月台泊位状态与实时吞吐率；
-- **🖥️ 业务监控面板 (HUD)**：顶栏时钟/天气/全屏，左侧运营态势，右侧泊位监控与 3D 视角控制坞；
+- **🖥️ 业务监控面板 (HUD)**：顶栏时钟/天气/全屏，顶部全局 KPI 条，左侧运营态势，右侧泊位监控与 3D 视角控制坞，底部 24H 趋势与事件流；
+- **🗂️ 一键收起数据面板**：顶栏右侧「收起面板」按钮可隐藏左/右/下三侧面板与顶部 KPI 概览，进入纯 3D 沉浸视图；再次点击展开，顶栏控制、厂房切换与设备详情卡始终可用；
 - **🔍 智能交互与平滑运镜**：点击任意设备（货车、AGV、传送带、机械臂、托盘垛等），镜头自动平滑推近并弹出吸附式信息卡片，点空白处退出。
 
 ---
@@ -108,13 +109,16 @@ smart-warehouse/
 ├── public/
 │   └── smart_warehouse.glb         # 3D 核心仓储数字孪生模型（唯一大资产，约 1.86MB）
 ├── src/
+│   ├── config/                     # ★ 厂房模板配置中心（换厂房只改这里）
+│   │   └── factoryTemplate.ts      # 站点信息、顶部 KPI、左右/底部面板全部文案与指标
 │   ├── components/                 # 大屏 HUD 组件（纯展示层，只接收数据/回调）
-│   │   ├── HeaderBar.vue           # 顶部指挥栏：时钟、天气、主题切换、全屏
-│   │   ├── LeftTelemetryHud.vue    # 左侧态势栏：吞吐/AGV 调度/货架利用率 KPI
-│   │   ├── RightEquipmentHud.vue   # 右侧控制栏：泊位/冷库监控 + 3D 视角控制坞
+│   │   ├── HeaderBar.vue           # 顶部指挥栏：站点、时钟、天气、主题切换、全屏
+│   │   ├── TopKpiStrip.vue         # 顶部全局 KPI 条
+│   │   ├── LeftTelemetryHud.vue    # 左侧态势栏：吞吐/AGV/库容/库区负荷热力
+│   │   ├── RightEquipmentHud.vue   # 右侧控制栏：月台/冷链/设备健康 + 3D 视角控制坞
+│   │   ├── BottomOperationsHud.vue # 底部通栏：24H 趋势/车辆调度/实时事件流
 │   │   ├── AnchoredPopup.vue       # 点击设备后的吸附式信息弹窗
-│   │   ├── LoadingOverlay.vue      # 全息初始化加载动画（监听模型加载进度）
-│   │   └── TipBar.vue              # 底部交互指引胶囊
+│   │   └── LoadingOverlay.vue      # 全息初始化加载动画（监听模型加载进度）
 │   ├── core/                       # ★ 核心逻辑，新手必读
 │   │   ├── WarehouseScene.ts       # Three.js 场景管理器（约 1600 行）：模型加载、
 │   │   │                           #   光照/主题、AGV 与货车动画、射线拾取、相机运镜
@@ -192,7 +196,37 @@ smart-warehouse/
 | 换 3D 模型 | 替换 `public/smart_warehouse.glb` | 需按 docs/ARCHITECTURE.md 的命名规范命名节点（如 `AGV_Waypoint_*`） |
 | 改主题配色/光照 | `WarehouseScene.ts` 的 `setTheme()` | 背景、地坪、激光线色值都集中在这里 |
 | 改 dev 端口 | `vite.config.ts` 的 `server.port` | 当前 `8088` |
-| 新增 HUD 指标卡片 | `src/types/warehouse.ts` + 对应 HUD 组件 | `KpiItem` 是左侧态势栏的卡片数据结构 |
+| 新增 HUD 指标卡片 | `src/config/factoryTemplate.ts` + 对应 HUD 组件 | 顶部/侧边/底部面板均已改为配置驱动 |
+| 换一个厂房做展示模板 | `src/config/factoryTemplate.ts` + `public/smart_warehouse.glb` | 只改配置与模型，HUD 组件无需改动 |
+
+---
+
+## 🧩 厂房模板化复用 (Factory Template)
+
+本项目已按「顶栏 + 全局 KPI 条 + 左右分区面板 + 底部常驻通栏」组织 HUD，并把所有业务文案/指标集中到 `src/config/factoryTemplate.ts`。顶栏右侧的下拉框可直接切换 4 类厂房预设，HUD 数据、三维空间布局、状态灯与默认相机同步切换。
+
+三维模板遵循两条边界：`WH-A01` 保持原始 GLB 布局，不叠加分区框、铭牌或设备；其余三类只复用 GLB 的基础场坪、幕墙与立柱作为建筑壳体，运行时隐藏 AGV、货架、输送线、冷链仓、月台卷帘、护柱、货车以及外部道路与道路标线，再按世界坐标重建独立的分区地坪和工艺设备，厂房内部不铺设任何道路、标线或通道状地面条带。分区铭牌改为贴地 `CanvasTexture`，参与正常深度测试，不会穿透设备显示；拾取逻辑会沿父级链检查有效可见性，避免点到已隐藏的仓储构件。`WH-A01` 因右下角道路保留原机位；其余三类默认相机沿视平面向左上平移并轻微拉远，使单体厂房回到中央可视区。
+
+四类厂区的设备均支持点击聚焦与信息卡：文案由 `src/core/constants.ts` 的 `ENTITY_DATA` 按 `EntityKey` 索引，`WH-A01` 沿用 GLB 原有设备键，其余三类按分区注册独立键，切换厂区时同步清理上一批拾取对象。后三类另有轻量动效（光伏组件追日微调、实体线缆上的电流示踪、清水池波纹滚动与管路水流示踪），统一由 `accumulatedTime` 驱动，暂停场景动画时一并暂停。
+
+四类原型来自对工作区项目的归纳：
+
+| 预设 | 参考项目 | 空间原型 |
+| :--- | :--- | :--- |
+| `WH-A01` 自动化仓储中心 | 当前 3D 仓储、一力物流园 App | 月台、密集库区、AGV 通道、冷链仓 |
+| `PARK-B02` 零碳工厂微电网 | 德扬能源、南非 NECOS、源网荷储 App | 光伏阵列、储能柜、配电房、充电站 |
+| `MINE-C03` 矿区变电站 | 焦煤供电、电能量采集 | 高压室、主变室、低压室、电缆夹层 |
+| `WATER-D04` 智慧供水泵房 | 节水平台、泉涌水务、郧西供水 | 清水池、泵组区、加药间、稳压罐区 |
+
+扩展示例：
+
+1. 在 `factoryTemplate.ts` 里复制一份 `FactoryTemplate`，改 `id`、`label`、`scene.zoneAnchors/zoneSizes` 与各业务面板字段；
+2. 若有新模型，把 `modelUrl` 指向新的 `.glb` 并在 `warehouse.glb` 加载处接入；当前四类预设共用同一套 GLB 作为厂房壳体；
+3. 新增 `scene.kind` 时，在 `WarehouseScene.ts` 的 `rebuildRealisticProps()` 分支里补一段程序化设备搭建，坐标以 GLB 地坪 `X[-16,16] / Z[-11,11]` 为基准；
+4. 接真实接口时，把 `App.vue` 的 `activeFactory` 换成接口返回的同结构对象即可；
+5. 小屏/手机布局会自动隐藏 KPI 条与底部通栏，侧栏改为抽屉切换。
+
+顶栏的「收起面板 / 展开面板」按钮由 `App.vue` 的 `hudCollapsed` 驱动：收起时用 `v-if` 卸载左/右/下三侧面板、顶部 KPI 条与紧凑布局的抽屉切换栏，顶栏控制与厂房切换保持可见；`AnchoredPopup` 不在收起范围内，设备点击详情仍可正常使用。`syncBottomInset()` 只依赖 `isCompact` / `hudScale`，不随 `hudCollapsed` 变化，因此切换时不会触发 `camera.setViewOffset()` / `clearViewOffset()`，三维相机投影与主体缩放保持不变；仅 `safeBounds` 在收起时放宽弹窗可用边距。`?clean=1` 仍是无 HUD 的纯预览模式，与该按钮互不影响。
 
 ---
 

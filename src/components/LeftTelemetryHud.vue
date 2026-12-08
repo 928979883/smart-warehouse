@@ -6,39 +6,40 @@
         <div class="header-left">
           <span class="hud-icon blue">📦</span>
           <div>
-            <div class="hud-title">今日仓储吞吐</div>
-            <div class="hud-subtitle">DAILY THROUGHPUT</div>
+            <div class="hud-title">{{ template.throughput.title }}</div>
+            <div class="hud-subtitle">{{ template.throughput.subtitle }}</div>
           </div>
         </div>
         <div class="trend-badge positive">
-          <span class="trend-arrow">↑</span> 12.8%
+          <span class="trend-arrow">↑</span> {{ template.throughput.trend }}
         </div>
       </div>
 
+      <div class="kpi-hero-label">{{ template.throughput.heroLabel }}</div>
       <div class="kpi-hero-val">
-        <span class="val-num">24,580</span>
-        <span class="val-unit">件</span>
+        <span class="val-num">{{ template.throughput.total }}</span>
+        <span class="val-unit">{{ template.throughput.unit }}</span>
       </div>
 
       <div class="throughput-split">
         <div class="split-col">
-          <span class="split-label">今日入库</span>
-          <span class="split-val in">13,420</span>
+          <span class="split-label">{{ template.throughput.inboundLabel }}</span>
+          <span class="split-val in">{{ template.throughput.inbound }}</span>
         </div>
         <div class="split-divider"></div>
         <div class="split-col">
-          <span class="split-label">今日出库</span>
-          <span class="split-val out">11,160</span>
+          <span class="split-label">{{ template.throughput.outboundLabel }}</span>
+          <span class="split-val out">{{ template.throughput.outbound }}</span>
         </div>
       </div>
 
       <div class="progress-section">
         <div class="progress-info">
-          <span>当日目标达成率 (27,500件)</span>
-          <span class="progress-pct">89.4%</span>
+          <span>{{ template.throughput.targetLabel }} ({{ template.throughput.target }})</span>
+          <span class="progress-pct">{{ template.throughput.achieved }}</span>
         </div>
         <div class="hud-progress-track">
-          <div class="hud-progress-bar cyan-glow" style="width: 89.4%"></div>
+          <div class="hud-progress-bar cyan-glow" :style="{ width: template.throughput.achieved }"></div>
         </div>
       </div>
     </div>
@@ -49,8 +50,8 @@
         <div class="header-left">
           <span class="hud-icon cyan">🤖</span>
           <div>
-            <div class="hud-title">AGV 运力调度态势</div>
-            <div class="hud-subtitle">FLEET DISPATCHING</div>
+            <div class="hud-title">现场移动单元调度</div>
+            <div class="hud-subtitle">MOBILE UNIT DISPATCH</div>
           </div>
         </div>
         <div class="status-badge live">
@@ -59,17 +60,14 @@
       </div>
 
       <div class="agv-status-grid">
-        <div class="status-cell heavy">
-          <div class="cell-num">{{ counts.loaded }} <small>台</small></div>
-          <div class="cell-desc">重载干线运输</div>
-        </div>
-        <div class="status-cell empty">
-          <div class="cell-num">{{ counts.returning }} <small>台</small></div>
-          <div class="cell-desc">空车循轨回流</div>
-        </div>
-        <div class="status-cell dock">
-          <div class="cell-num">{{ counts.pickup }} <small>台</small></div>
-          <div class="cell-desc">月台驳运装载</div>
+        <div
+          v-for="mode in template.fleetModes"
+          :key="mode.key"
+          class="status-cell"
+          :class="mode.tone"
+        >
+          <div class="cell-num">{{ counts[mode.key] }} <small>台</small></div>
+          <div class="cell-desc">{{ mode.label }}</div>
         </div>
       </div>
 
@@ -95,41 +93,68 @@
         <div class="header-left">
           <span class="hud-icon indigo">🏭</span>
           <div>
-            <div class="hud-title">高位立垛库容监控</div>
-            <div class="hud-subtitle">STORAGE CAPACITY</div>
+            <div class="hud-title">{{ template.capacity.title }}</div>
+            <div class="hud-subtitle">{{ template.capacity.subtitle }}</div>
           </div>
         </div>
         <div class="capacity-rate">
-          <span class="rate-num">88.4</span>%
+          <span class="rate-num">{{ template.capacity.rate }}</span>%
         </div>
       </div>
 
       <div class="progress-section compact">
         <div class="progress-info">
-          <span>密集库位利用率 (708 / 800 托)</span>
-          <span class="progress-pct">剩余 92 托</span>
+          <span>{{ template.capacity.utilizationLabel }} ({{ template.capacity.used }} / {{ template.capacity.total }})</span>
+          <span class="progress-pct">剩余 {{ template.capacity.remaining }}</span>
         </div>
         <div class="hud-progress-track">
-          <div class="hud-progress-bar emerald-glow" style="width: 88.4%"></div>
+          <div class="hud-progress-bar emerald-glow" :style="{ width: `${template.capacity.rate}%` }"></div>
         </div>
       </div>
 
       <div class="pallet-meta-row">
-        <div class="pallet-stat">
-          <span class="p-dot amber"></span>
-          <span class="p-label">东侧分拣立垛:</span>
-          <span class="p-val">368 托</span>
+        <div v-for="zone in template.capacity.zones" :key="zone.label" class="pallet-stat">
+          <span class="p-dot" :class="zone.tone"></span>
+          <span class="p-label">{{ zone.label }}:</span>
+          <span class="p-val" :class="{ highlight: zone.tone === 'cyan' }">{{ zone.value }}</span>
         </div>
-        <div class="pallet-stat">
-          <span class="p-dot blue"></span>
-          <span class="p-label">南侧缓存垛区:</span>
-          <span class="p-val">340 托</span>
+      </div>
+    </div>
+
+    <!-- 模块 4：库区负荷热力矩阵 -->
+    <div class="hud-card zone-card">
+      <div class="hud-card-header">
+        <div class="header-left">
+          <span class="hud-icon indigo">🧱</span>
+          <div>
+            <div class="hud-title">区域负荷热力</div>
+            <div class="hud-subtitle">ZONE LOAD MATRIX</div>
+          </div>
         </div>
-        <div class="pallet-stat">
-          <span class="p-dot cyan"></span>
-          <span class="p-label">库位动销周转率:</span>
-          <span class="p-val highlight">95.2%</span>
+        <div class="trend-badge positive">{{ template.zoneLoad.rows.length }} 类库区</div>
+      </div>
+
+      <div class="heatmap">
+        <div class="heat-row heat-head">
+          <span></span>
+          <span v-for="column in template.zoneLoad.columns" :key="column">{{ column }}</span>
         </div>
+        <div v-for="row in template.zoneLoad.rows" :key="row.name" class="heat-row">
+          <span class="heat-name">{{ row.name }}</span>
+          <span
+            v-for="(value, index) in row.values"
+            :key="index"
+            class="heat-cell"
+            :style="heatStyle(value)"
+            :title="`${row.name} ${template.zoneLoad.columns[index]}区 ${value}%`"
+          >{{ value }}</span>
+        </div>
+      </div>
+
+      <div class="heat-legend">
+        <span>低</span>
+        <i></i>
+        <span>高</span>
       </div>
     </div>
   </aside>
@@ -137,19 +162,30 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { AgvFleet } from '../types/warehouse';
+import type { FactoryTemplate } from '../config/factoryTemplate';
+import type { AgvFleet, AgvPhase } from '../types/warehouse';
 
 const props = defineProps<{
   fleet: AgvFleet;
   isPaused: boolean;
   expanded: boolean;
+  template: FactoryTemplate;
 }>();
 
-const counts = computed(() => {
-  const totals = { loaded: 0, returning: 0, pickup: 0 };
+const counts = computed<Record<AgvPhase, number>>(() => {
+  const totals: Record<AgvPhase, number> = { loaded: 0, returning: 0, pickup: 0 };
   for (const vehicle of props.fleet.vehicles) totals[vehicle.phase]++;
   return totals;
 });
+
+function heatStyle(value: number) {
+  const alpha = 0.12 + value / 100 * 0.42;
+  const rgb = value >= 85 ? '244, 63, 94' : value >= 70 ? '251, 191, 36' : '0, 240, 255';
+  return {
+    background: `rgba(${rgb}, ${alpha.toFixed(2)})`,
+    borderColor: `rgba(${rgb}, ${Math.min(0.9, alpha + 0.2).toFixed(2)})`
+  };
+}
 </script>
 
 <style scoped>
@@ -162,12 +198,26 @@ const counts = computed(() => {
   flex-direction: column;
   gap: 12px;
   width: 290px;
+  max-height: calc(100% - 256px);
+  overflow-y: auto;
+  padding-right: 3px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 240, 255, 0.25) transparent;
   pointer-events: auto;
   user-select: none;
 }
 
+.left-telemetry-hud::-webkit-scrollbar {
+  width: 4px;
+}
+.left-telemetry-hud::-webkit-scrollbar-thumb {
+  background: rgba(0, 240, 255, 0.25);
+  border-radius: 2px;
+}
+
 /* 赛博微晶卡片基础 */
 .hud-card {
+  flex-shrink: 0;
   background: linear-gradient(135deg, rgba(11, 18, 30, 0.88) 0%, rgba(15, 23, 42, 0.78) 100%);
   border: 1px solid rgba(0, 240, 255, 0.22);
   border-radius: 12px;
@@ -267,6 +317,11 @@ const counts = computed(() => {
 }
 
 /* 核心巨大数值 */
+.kpi-hero-label {
+  font-size: 10px;
+  color: #64748b;
+  margin-bottom: 1px;
+}
 .kpi-hero-val {
   display: flex;
   align-items: baseline;
@@ -399,9 +454,9 @@ const counts = computed(() => {
   padding: 6px 4px;
   text-align: center;
 }
-.status-cell.heavy { border-top: 2px solid #00f0ff; }
-.status-cell.empty { border-top: 2px solid #a855f7; }
-.status-cell.dock { border-top: 2px solid #f59e0b; }
+.status-cell.cyan { border-top: 2px solid #00f0ff; }
+.status-cell.purple { border-top: 2px solid #a855f7; }
+.status-cell.amber { border-top: 2px solid #f59e0b; }
 
 .cell-num {
   font-size: 15px;
@@ -477,4 +532,59 @@ const counts = computed(() => {
 .p-label { color: #94a3b8; }
 .p-val { color: #e2e8f0; font-family: ui-monospace, monospace; font-weight: 600; margin-left: auto; }
 .p-val.highlight { color: #00f0ff; font-weight: 700; }
+
+/* 库区负荷热力矩阵 */
+.zone-card .hud-card-header {
+  margin-bottom: 8px;
+}
+.heatmap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.heat-row {
+  display: grid;
+  grid-template-columns: 62px repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  align-items: center;
+}
+.heat-head {
+  font-size: 9px;
+  color: #64748b;
+  font-family: ui-monospace, monospace;
+  text-align: center;
+}
+.heat-name {
+  font-size: 9px;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.heat-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  border: 1px solid;
+  border-radius: 4px;
+  color: #e2e8f0;
+  font-size: 9px;
+  font-family: ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.heat-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+  font-size: 9px;
+  color: #64748b;
+}
+.heat-legend i {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgba(0, 240, 255, 0.16), rgba(251, 191, 36, 0.68), rgba(244, 63, 94, 0.9));
+}
 </style>

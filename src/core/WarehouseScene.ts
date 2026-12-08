@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { AgvFleet, AgvStatus, EntityKey, EntitySelection } from '../types/warehouse';
+import { factoryTemplate, type FactoryTemplate } from '../config/factoryTemplate';
 import { AGV_LAPS_PER_SECOND, getAgvFrame } from './agvSimulation';
 
 interface AgvItem extends AgvStatus {
@@ -9,6 +10,21 @@ interface AgvItem extends AgvStatus {
   offset: number;
   cargoMesh: THREE.Mesh;
   beltMesh: THREE.Mesh;
+}
+
+interface PropLabelRecord {
+  texture: THREE.CanvasTexture;
+  text: string;
+  accent: string;
+}
+
+interface FlowMarker {
+  mesh: THREE.Mesh;
+  points: THREE.Vector3[];
+  segmentLengths: number[];
+  totalLength: number;
+  speed: number;
+  phase: number;
 }
 
 const AGV_COUNT = 7;
@@ -56,6 +72,19 @@ export class WarehouseScene {
   private holoScreenBorderMesh: THREE.Mesh | null = null;
   private holoStandMeshes: THREE.Mesh[] = [];
   private holoScreenTexture: THREE.CanvasTexture | null = null;
+  private realisticProps: THREE.Group | null = null;
+  private agvRouteLine: THREE.Line | null = null;
+  private agvNavArrows: THREE.Group | null = null;
+  private warehouseSpecificObjects: THREE.Object3D[] = [];
+  private propLabels: PropLabelRecord[] = [];
+  private statusLights: THREE.Mesh[] = [];
+  private factoryPropMeshes: THREE.Object3D[] = [];
+  private currentDeviceGroup: THREE.Group | null = null;
+  private flowMarkers: FlowMarker[] = [];
+  private flowTextures: THREE.CanvasTexture[] = [];
+  private solarPanels: THREE.Mesh[] = [];
+  private activeProfile: FactoryTemplate = factoryTemplate;
+  private bottomInset = 0;
   private ambientLight: THREE.AmbientLight | null = null;
   private hemiLight: THREE.HemisphereLight | null = null;
   private sunLight: THREE.DirectionalLight | null = null;
@@ -98,6 +127,7 @@ export class WarehouseScene {
     const h = this.container.clientHeight || window.innerHeight;
     this.camera = new THREE.PerspectiveCamera(34, w / h, 0.5, 500);
     this.camera.position.copy(this.defaultCamPos);
+    this.applyViewOffset();
 
     // 3. 渲染器
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -130,6 +160,11 @@ export class WarehouseScene {
 
     // 7.1 初始化悬浮赛博微光粒子
     this.initCyberParticles();
+
+    // 7.2 厂房模板拟真物件（地面分区、设备模型、状态灯），不参与拾取
+    this.realisticProps = new THREE.Group();
+    this.scene.add(this.realisticProps);
+    this.applyFactoryProfile(factoryTemplate, false);
 
     // 8. 绑定事件
     this.bindEvents();
@@ -587,6 +622,7 @@ export class WarehouseScene {
     });
     const agvGroundRoute = new THREE.Line(routeGeo, routeMat);
     agvGroundRoute.computeLineDistances();
+    this.agvRouteLine = agvGroundRoute;
     this.scene.add(agvGroundRoute);
 
     // 箭头指示
@@ -602,6 +638,7 @@ export class WarehouseScene {
       arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(tg.x, 0, tg.y));
       navArrowsGroup.add(arrow);
     }
+    this.agvNavArrows = navArrowsGroup;
     this.scene.add(navArrowsGroup);
 
     return { path, unloadProgress: unloadDistance / path.getLength() };
@@ -641,6 +678,15 @@ export class WarehouseScene {
       if ((child as any).isLight) {
         (child as any).intensity = 0;
         return;
+      }
+
+      // 仅复用 GLB 的厂房壳体、基础地坪与幕墙；仓储设备、月台构件、AGV 地坪、道路及车辆全部登记为可切换对象。
+      // 旧导轨在模型处理阶段永久隐藏，不能纳入可见性切换，否则切回仓储时会被重新打开。
+      const name = child.name || '';
+      const warehouseSpecific = /^(AGV_|Ground_AGV|Pallet_|Cargo_Line_|Cold_|Conveyor_|Workstation_|WS_|Robot_|Truck_|Road_|Dock_|Shutter_|Bollard_|Snowflake_|Holo_)/.test(name);
+      const alwaysHiddenRail = /^(AGV_Track_Base_Band|AGV_Trajectory_Laser_Line)/.test(name);
+      if (warehouseSpecific && !alwaysHiddenRail) {
+        this.warehouseSpecificObjects.push(child);
       }
 
       if ((child as THREE.Mesh).isMesh) {
@@ -968,6 +1014,684 @@ export class WarehouseScene {
     this.scene.add(this.holoScreenPanelMesh);
 
     this.setTheme(this.currentTheme);
+    // 模型加载后重新套用当前厂房可见性，确保初始模板不是仓储时也不会露出 GLB 内部仓储设备。
+    this.setWarehouseObjectsVisible(this.activeProfile.scene.kind === 'warehouse');
+  }
+
+  /** 底部 HUD 预留高度（CSS 像素），用投影偏移把三维主体抬到可视区中央 */
+  public setBottomInset(px: number) {
+    this.bottomInset = Math.max(0, Math.min(260, px));
+    this.applyViewOffset();
+  }
+
+  private applyViewOffset() {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    if (!w || !h) return;
+    this.camera.aspect = w / h;
+    if (this.bottomInset > 0) {
+      this.camera.setViewOffset(w, h + this.bottomInset, 0, this.bottomInset, w, h);
+    } else {
+      this.camera.clearViewOffset();
+    }
+    this.camera.updateProjectionMatrix();
+    if (this.renderer) this.requestRender();
+  }
+
+  /** 切换厂房：更新相机基准、地面分区、设备对象与状态灯 */
+  public applyFactoryProfile(profile: FactoryTemplate, resetCamera = true) {
+    this.activeProfile = profile;
+    this.defaultCamPos.fromArray(profile.scene.cameraPosition);
+    this.defaultTarget.fromArray(profile.scene.cameraTarget);
+    this.setWarehouseObjectsVisible(profile.scene.kind === 'warehouse');
+    this.rebuildRealisticProps();
+
+    if (resetCamera) {
+      this.resetCameraView();
+    } else if (this.controls) {
+      this.camera.position.copy(this.defaultCamPos);
+      this.controls.target.copy(this.defaultTarget);
+      this.controls.update();
+    }
+    this.requestRender();
+  }
+
+  /** 非仓储厂房仅保留建筑壳体，隐藏仓储内部设备、月台构件、AGV 地坪、外部道路、车辆与全息屏 */
+  private setWarehouseObjectsVisible(visible: boolean) {
+    this.warehouseSpecificObjects.forEach((object) => { object.visible = visible; });
+    if (this.agvRouteLine) this.agvRouteLine.visible = visible;
+    if (this.agvNavArrows) this.agvNavArrows.visible = visible;
+    this.agvRobots.forEach((item) => {
+      item.node.visible = visible;
+      item.beltMesh.visible = visible;
+    });
+    this.cargoLineMeshes.forEach((mesh) => { mesh.visible = visible; });
+    if (this.truckRoadMesh) this.truckRoadMesh.visible = visible;
+    if (this.roadStripesMesh) this.roadStripesMesh.visible = visible;
+    if (this.holoScreenPanelMesh) this.holoScreenPanelMesh.visible = visible;
+    if (this.holoScreenBorderMesh) this.holoScreenBorderMesh.visible = visible;
+    this.holoStandMeshes.forEach((mesh) => { mesh.visible = visible; });
+  }
+
+  private createGroundLabel(text: string, accent: string, width = 3.6) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
+    const material = new THREE.MeshBasicMaterial({
+      map: texture,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      toneMapped: false,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 4), material);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.renderOrder = 4;
+    const record: PropLabelRecord = { texture, text, accent };
+    this.propLabels.push(record);
+    this.redrawLabel(record);
+    return mesh;
+  }
+
+  private redrawLabel(record: PropLabelRecord) {
+    const canvas = record.texture.image as HTMLCanvasElement;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const studio = this.currentTheme === 'studio';
+    ctx.clearRect(0, 0, 512, 128);
+    ctx.fillStyle = studio ? 'rgba(255,255,255,0.94)' : 'rgba(8,16,28,0.82)';
+    ctx.fillRect(10, 14, 492, 100);
+    ctx.strokeStyle = record.accent;
+    ctx.lineWidth = 6;
+    ctx.strokeRect(10, 14, 492, 100);
+    ctx.fillStyle = studio ? '#0f172a' : '#f8fafc';
+    ctx.font = 'bold 42px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(record.text, 256, 66, 470);
+    record.texture.needsUpdate = true;
+  }
+
+  private refreshPropTheme() {
+    this.propLabels.forEach((record) => this.redrawLabel(record));
+  }
+
+  private addZonePlatform(parent: THREE.Group, x: number, z: number, w: number, d: number, fill: number, accent: string) {
+    const pad = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, d),
+      new THREE.MeshBasicMaterial({
+        color: fill,
+        transparent: true,
+        opacity: 0.18,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1
+      })
+    );
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(x, 0.115, z);
+    pad.renderOrder = 2;
+    parent.add(pad);
+
+    const borderMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(accent), toneMapped: false });
+    const thickness = 0.09;
+    const addBorder = (sx: number, sz: number, px: number, pz: number) => {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.025, sz), borderMat);
+      strip.position.set(px, 0.14, pz);
+      strip.renderOrder = 3;
+      parent.add(strip);
+    };
+    addBorder(w, thickness, x, z - d / 2);
+    addBorder(w, thickness, x, z + d / 2);
+    addBorder(thickness, d, x - w / 2, z);
+    addBorder(thickness, d, x + w / 2, z);
+  }
+
+  private addPipe(
+    parent: THREE.Group,
+    start: [number, number, number],
+    end: [number, number, number],
+    radius = 0.12,
+    color = 0x94a3b8
+  ) {
+    const a = new THREE.Vector3(...start);
+    const b = new THREE.Vector3(...end);
+    const direction = new THREE.Vector3().subVectors(b, a);
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius, radius, direction.length(), 12),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.68 })
+    );
+    mesh.position.copy(a).add(b).multiplyScalar(0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
+    mesh.castShadow = true;
+    this.addProp(parent, mesh);
+    return mesh;
+  }
+
+  private addProp(parent: THREE.Group, object: THREE.Object3D) {
+    (this.currentDeviceGroup ?? parent).add(object);
+    return object;
+  }
+
+  private beginDevice(parent: THREE.Group, key: EntityKey) {
+    const group = new THREE.Group();
+    group.userData.entityKey = key;
+    parent.add(group);
+    this.interactiveMeshes.push(group);
+    this.factoryPropMeshes.push(group);
+    this.currentDeviceGroup = group;
+  }
+
+  private endDevice() {
+    this.currentDeviceGroup = null;
+  }
+
+  private createWaterFlowTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const gradient = ctx.createLinearGradient(0, 0, 0, 128);
+      gradient.addColorStop(0, '#a5d8f3');
+      gradient.addColorStop(0.5, '#ffffff');
+      gradient.addColorStop(1, '#a5d8f3');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.strokeStyle = 'rgba(2, 132, 199, 0.42)';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 7; i++) {
+        const y = i * 20 + 8;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        for (let x = 0; x <= 128; x += 8) {
+          ctx.lineTo(x, y + Math.sin(x * 0.09 + i * 1.1) * 5);
+        }
+        ctx.stroke();
+      }
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(2, 2);
+    this.flowTextures.push(texture);
+    return texture;
+  }
+
+  private addFlowLine(
+    parent: THREE.Group,
+    points: [number, number, number][],
+    color: number,
+    count: number,
+    radius = 0.11,
+    speed = 2.4
+  ) {
+    const vectors = points.map((point) => new THREE.Vector3(...point));
+    const segmentLengths: number[] = [];
+    let totalLength = 0;
+    for (let i = 1; i < vectors.length; i++) {
+      const length = vectors[i].distanceTo(vectors[i - 1]);
+      segmentLengths.push(length);
+      totalLength += length;
+    }
+    if (totalLength <= 0) return;
+    const geometry = new THREE.SphereGeometry(radius, 10, 8);
+    const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, toneMapped: false });
+    for (let i = 0; i < count; i++) {
+      const marker = new THREE.Mesh(geometry, material);
+      marker.renderOrder = 3;
+      parent.add(marker);
+      this.flowMarkers.push({
+        mesh: marker,
+        points: vectors,
+        segmentLengths,
+        totalLength,
+        speed,
+        phase: i / count
+      });
+    }
+  }
+
+  /** 电力厂区实体线缆：三芯并排护套 + 折点接线盒，光点沿缆芯流动表示电流方向。 */
+  private addCableRoute(
+    parent: THREE.Group,
+    points: [number, number, number][],
+    color: number,
+    count: number,
+    speed = 3.0
+  ) {
+    const vectors = points.map((point) => new THREE.Vector3(...point));
+    const sheathMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.18 });
+    const coreMat = new THREE.MeshBasicMaterial({ color, toneMapped: false });
+    const jointMat = new THREE.MeshBasicMaterial({ color: 0x475569, toneMapped: false });
+    const offsets = [-0.11, 0, 0.11];
+    const up = new THREE.Vector3(0, 1, 0);
+
+    for (let i = 1; i < vectors.length; i++) {
+      const a = vectors[i - 1];
+      const b = vectors[i];
+      const direction = new THREE.Vector3().subVectors(b, a);
+      const length = direction.length();
+      if (length < 0.001) continue;
+      const normalized = direction.clone().normalize();
+      const lateral = new THREE.Vector3(-normalized.z, 0, normalized.x).normalize();
+      const quaternion = new THREE.Quaternion().setFromUnitVectors(up, normalized);
+      const center = a.clone().add(b).multiplyScalar(0.5);
+      for (const offset of offsets) {
+        const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, length, 8), sheathMat);
+        cable.position.copy(center).addScaledVector(lateral, offset);
+        cable.quaternion.copy(quaternion);
+        parent.add(cable);
+      }
+      const liveCore = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, length, 6), coreMat);
+      liveCore.position.copy(center).add(new THREE.Vector3(0, 0.038, 0));
+      liveCore.quaternion.copy(quaternion);
+      parent.add(liveCore);
+    }
+
+    for (const point of vectors) {
+      const joint = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), jointMat);
+      joint.position.copy(point).add(new THREE.Vector3(0, 0.03, 0));
+      parent.add(joint);
+    }
+
+    const markerPath: [number, number, number][] = points.map(([x, y, z]) => [x, y + 0.14, z]);
+    this.addFlowLine(parent, markerPath, color, count, 0.085, speed);
+  }
+
+  private addSafetyFence(parent: THREE.Group, x: number, z: number, w: number, d: number) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, toneMapped: false });
+    const postGeo = new THREE.BoxGeometry(0.08, 0.8, 0.08);
+    for (const px of [x - w / 2, x + w / 2]) {
+      for (const pz of [z - d / 2, z + d / 2]) {
+        const post = new THREE.Mesh(postGeo, mat);
+        post.position.set(px, 0.5, pz);
+        this.addProp(parent, post);
+      }
+    }
+    const addRail = (sx: number, sz: number, px: number, pz: number, y: number) => {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.05, sz), mat);
+      rail.position.set(px, y, pz);
+      this.addProp(parent, rail);
+    };
+    for (const y of [0.38, 0.78]) {
+      addRail(w, 0.05, x, z - d / 2, y);
+      addRail(w, 0.05, x, z + d / 2, y);
+      addRail(0.05, d, x - w / 2, z, y);
+      addRail(0.05, d, x + w / 2, z, y);
+    }
+  }
+
+  private addBox(
+    parent: THREE.Group,
+    size: [number, number, number],
+    position: [number, number, number],
+    color: number,
+    accent: string
+  ) {
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(...size),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0.55 })
+    );
+    mesh.position.set(...position);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.addProp(parent, mesh);
+
+    const strip = new THREE.Mesh(
+      new THREE.BoxGeometry(size[0] * 0.76, 0.05, 0.06),
+      new THREE.MeshBasicMaterial({ color: accent, toneMapped: false })
+    );
+    strip.position.set(position[0], position[1] + size[1] / 2 + 0.03, position[2] + size[2] / 2 + 0.02);
+    this.addProp(parent, strip);
+    return mesh;
+  }
+
+  private createStatusLight(parent: THREE.Group, x: number, y: number, z: number, accent: string) {
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.12, 12, 8),
+      new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.9, toneMapped: false })
+    );
+    mesh.position.set(x, y, z);
+    this.statusLights.push(mesh);
+    parent.add(mesh);
+    return mesh;
+  }
+
+  private rebuildRealisticProps() {
+    if (!this.realisticProps) return;
+    // 上一厂区注册的设备分组必须先从拾取列表摘除，否则残留的已销毁对象会被误拾取。
+    this.interactiveMeshes = this.interactiveMeshes.filter((mesh) => !this.factoryPropMeshes.includes(mesh));
+    this.factoryPropMeshes = [];
+    this.currentDeviceGroup = null;
+    this.flowMarkers = [];
+    this.flowTextures = [];
+    this.solarPanels = [];
+    this.disposeResources(this.realisticProps);
+    this.realisticProps.clear();
+    this.propLabels = [];
+    this.statusLights = [];
+
+    const parent = this.realisticProps;
+    const accent = this.activeProfile.scene.accent;
+    const kind = this.activeProfile.scene.kind;
+
+    // 初始仓储模板保持 GLB 原貌：不叠加分区框、铭牌或任何程序化设备。
+    if (kind === 'warehouse') return;
+
+    const palette = kind === 'microgrid'
+      ? [0x16a34a, 0x0ea5e9, 0xf59e0b, 0x64748b]
+      : kind === 'substation'
+        ? [0xf59e0b, 0xdc2626, 0x38bdf8, 0x475569]
+        : [0x0ea5e9, 0x0891b2, 0x8b5cf6, 0x64748b];
+
+    this.activeProfile.scene.zoneLabels.forEach((text, index) => {
+      const anchor = this.activeProfile.scene.zoneAnchors[index] ?? [0, 0.15, 0];
+      const size = this.activeProfile.scene.zoneSizes[index] ?? [6, 4];
+      this.addZonePlatform(parent, anchor[0], anchor[2], size[0], size[1], palette[index % palette.length], accent);
+      const label = this.createGroundLabel(text, accent, Math.min(4.6, Math.max(3.2, size[0] * 0.58)));
+      // 铭牌统一贴在面向中央场坪的分区外沿，避开设备本体和顶部/底部 HUD。
+      const labelZ = anchor[2] < 0
+        ? anchor[2] + size[1] / 2 + 0.45
+        : anchor[2] - size[1] / 2 - 0.45;
+      label.position.set(anchor[0], 0.16, labelZ);
+      parent.add(label);
+    });
+
+    switch (kind) {
+      case 'microgrid':
+        this.buildMicrogridProps(parent, accent);
+        break;
+      case 'substation':
+        this.buildSubstationProps(parent, accent);
+        break;
+      case 'pump':
+        this.buildPumpProps(parent, accent);
+        break;
+      default:
+        break;
+    }
+    this.refreshPropTheme();
+  }
+
+  private buildMicrogridProps(parent: THREE.Group, accent: string) {
+    const panelMat = new THREE.MeshStandardMaterial({
+      color: 0x123b5a,
+      roughness: 0.28,
+      metalness: 0.58,
+      emissive: new THREE.Color(accent),
+      emissiveIntensity: 0.08
+    });
+    const supportMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.45, metalness: 0.7 });
+    const supportGeo = new THREE.BoxGeometry(0.08, 0.55, 0.08);
+
+    // 东侧 9×10 光伏阵列：支架抬升、面板朝南倾角，行列之间保留检修走道。
+    this.beginDevice(parent, 'solar_array');
+    for (let row = 0; row < 5; row++) {
+      for (let col = 0; col < 4; col++) {
+        const x = 7.4 + col * 2.0;
+        const z = -6.3 + row * 1.9;
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.07, 1.15), panelMat);
+        panel.position.set(x, 0.72, z);
+        panel.rotation.x = -0.38;
+        panel.castShadow = true;
+        this.addProp(parent, panel);
+        this.solarPanels.push(panel);
+        const support = new THREE.Mesh(supportGeo, supportMat);
+        support.position.set(x, 0.38, z + 0.44);
+        this.addProp(parent, support);
+      }
+    }
+    this.addBox(parent, [1.0, 1.35, 0.7], [14.2, 0.68, -0.8], 0x1e293b, accent);
+    this.createStatusLight(parent, 14.2, 1.45, -0.8, accent);
+    this.endDevice();
+
+    // 西北储能柜：三组独立电池舱，带顶部状态灯。
+    this.beginDevice(parent, 'battery_cabinet');
+    [-10.7, -8.5, -6.3].forEach((x) => {
+      this.addBox(parent, [1.8, 1.8, 1.4], [x, 0.9, -6.0], 0x334155, accent);
+      this.createStatusLight(parent, x, 1.95, -6.0, accent);
+    });
+    this.endDevice();
+
+    // 南侧充电车位：四个充电桩 + 车辆占位框。
+    this.beginDevice(parent, 'charging_pile');
+    [-1.2, 1.0, 3.2, 5.4].forEach((x) => {
+      this.addBox(parent, [0.42, 1.05, 0.42], [x, 0.53, 5.75], 0x1e293b, accent);
+      this.createStatusLight(parent, x, 1.15, 5.75, accent);
+      this.addBox(parent, [1.5, 0.22, 2.0], [x, 0.22, 7.4], 0x0f172a, accent);
+    });
+    this.endDevice();
+
+    // 西南配电房：设备主体 + 散热片，避开中央场坪。
+    this.beginDevice(parent, 'power_distribution');
+    this.addBox(parent, [3.6, 1.8, 2.4], [-8.5, 0.9, 6.5], 0x475569, accent);
+    this.createStatusLight(parent, -8.5, 1.95, 6.5, accent);
+    for (let i = 0; i < 5; i++) {
+      this.addBox(parent, [0.09, 1.25, 2.5], [-9.9 + i * 0.7, 0.85, 6.5], 0x334155, accent);
+    }
+    this.endDevice();
+
+    // 中央场坪的交流汇流母线横贯全场，z=2.0 避开四个分区的贴地铭牌。
+    this.addCableRoute(parent, [[-11.5, 0.3, 2.0], [14.6, 0.3, 2.0]], 0x4ade80, 16, 4.2);
+    // 直流侧：光伏逆变器与储能柜各经东西两端引下线接入母线。
+    this.addCableRoute(parent, [[14.2, 0.3, -0.8], [14.2, 0.3, 2.0]], 0x22d3ee, 4, 2.2);
+    this.addCableRoute(parent, [[-11.5, 0.3, -6.0], [-11.5, 0.3, 2.0]], 0x22d3ee, 6, 2.6);
+    // 负荷侧：充电站与配电房馈线。
+    this.addCableRoute(parent, [[6.0, 0.3, 2.0], [6.0, 0.3, 6.0]], 0x4ade80, 4, 2.2);
+    this.addCableRoute(parent, [[-5.5, 0.3, 2.0], [-5.5, 0.3, 6.5]], 0x4ade80, 4, 2.2);
+  }
+
+  private buildSubstationProps(parent: THREE.Group, accent: string) {
+    // 西北高压室：成排开关柜。
+    this.beginDevice(parent, 'hv_switchgear');
+    for (let i = 0; i < 6; i++) {
+      const x = -11.2 + i * 0.95;
+      this.addBox(parent, [0.72, 1.9, 0.8], [x, 0.95, -6.5], 0x334155, accent);
+      if (i % 2 === 0) this.createStatusLight(parent, x, 2.05, -6.5, accent);
+    }
+    this.endDevice();
+
+    // 东侧主变室：两台油浸主变，带高压套管、散热片与黄色安全围栏。
+    this.beginDevice(parent, 'main_transformer');
+    const bushingMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.35, metalness: 0.2 });
+    [[8.3, -3.2], [11.8, 0.3]].forEach(([x, z]) => {
+      this.addBox(parent, [2.6, 1.8, 2.0], [x, 0.9, z], 0x475569, accent);
+      this.createStatusLight(parent, x, 2.0, z, accent);
+      for (let i = 0; i < 3; i++) {
+        const bushing = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.52, 10), bushingMat);
+        bushing.position.set(x - 0.6 + i * 0.6, 2.08, z);
+        this.addProp(parent, bushing);
+      }
+      for (let i = 0; i < 5; i++) {
+        this.addBox(parent, [0.08, 1.2, 1.9], [x - 1.45, 0.78, z - 0.8 + i * 0.4], 0x334155, accent);
+      }
+    });
+    this.addSafetyFence(parent, 10.0, -1.0, 8.4, 8.4);
+    this.endDevice();
+
+    // 南侧低压室：五台低压抽屉柜。
+    this.beginDevice(parent, 'lv_switchgear');
+    for (let i = 0; i < 5; i++) {
+      this.addBox(parent, [1.4, 1.6, 0.8], [-2.6 + i * 2.1, 0.8, 7.0], 0x334155, accent);
+    }
+    this.endDevice();
+
+    // 西南电缆夹层：下沉线槽与分块盖板。
+    this.beginDevice(parent, 'cable_trench');
+    this.addBox(parent, [5.2, 0.12, 1.1], [-9.0, 0.18, 6.0], 0x1e293b, accent);
+    for (let i = 0; i < 6; i++) {
+      this.addBox(parent, [0.7, 0.06, 1.1], [-11.5 + i * 1.0, 0.27, 6.0], 0x334155, accent);
+    }
+    this.endDevice();
+
+    // 中央场坪的汇流母线纵贯南北，x=4.5 避开四个分区的贴地铭牌与主变围栏。
+    this.addCableRoute(parent, [[4.5, 0.3, -3.5], [4.5, 0.3, 6.2]], 0xf59e0b, 14, 4.0);
+    // 35kV 进线：高压柜西侧引出，绕高压室南侧接入母线。
+    this.addCableRoute(parent, [[4.5, 0.3, -3.0], [-12.0, 0.3, -3.0], [-12.0, 0.3, -6.5]], 0xfb923c, 10, 3.8);
+    // 主变高压侧接入：从母线向东穿过两台主变之间的空隙。
+    this.addCableRoute(parent, [[4.5, 0.3, -1.0], [14.6, 0.3, -1.0]], 0xfbbf24, 8, 3.4);
+    // 低压馈出与二次控制缆：低压柜 → 电缆夹层线槽。
+    this.addCableRoute(parent, [[4.5, 0.3, 5.8], [-2.6, 0.3, 5.8]], 0xf59e0b, 6, 2.8);
+    this.addCableRoute(parent, [[-2.6, 0.3, 5.8], [-9.0, 0.3, 5.8], [-9.0, 0.3, 7.6]], 0x94a3b8, 8, 2.6);
+  }
+
+  private buildPumpProps(parent: THREE.Group, accent: string) {
+    // 东侧清水池：半透明水面 + 四周池壁，波纹贴图逐帧滚动表现水流。
+    this.beginDevice(parent, 'clear_well');
+    const water = new THREE.Mesh(
+      new THREE.PlaneGeometry(7.4, 7.4),
+      new THREE.MeshStandardMaterial({
+        color: 0x0ea5e9,
+        map: this.createWaterFlowTexture(),
+        transparent: true,
+        opacity: 0.62,
+        roughness: 0.2,
+        metalness: 0.15,
+        depthWrite: false
+      })
+    );
+    water.rotation.x = -Math.PI / 2;
+    water.position.set(10.0, 0.2, -2.5);
+    water.renderOrder = 2;
+    this.addProp(parent, water);
+    this.addBox(parent, [7.8, 0.34, 0.18], [10.0, 0.27, -6.2], 0x334155, accent);
+    this.addBox(parent, [7.8, 0.34, 0.18], [10.0, 0.27, 1.2], 0x334155, accent);
+    this.addBox(parent, [0.18, 0.34, 7.6], [6.2, 0.27, -2.5], 0x334155, accent);
+    this.addBox(parent, [0.18, 0.34, 7.6], [13.8, 0.27, -2.5], 0x334155, accent);
+    this.endDevice();
+
+    // 西北泵组区：三台卧式泵 + 吸/出水总管。
+    this.beginDevice(parent, 'pump_group');
+    const motorMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.4, metalness: 0.6 });
+    [-10.4, -7.0, -3.6].forEach((x) => {
+      this.addBox(parent, [1.6, 0.35, 1.1], [x, 0.28, -6.0], 0x334155, accent);
+      const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.2, 16), motorMat);
+      motor.rotation.z = Math.PI / 2;
+      motor.position.set(x, 0.78, -6.0);
+      motor.castShadow = true;
+      this.addProp(parent, motor);
+      this.createStatusLight(parent, x, 1.35, -6.0, accent);
+    });
+    this.addPipe(parent, [-11.8, 0.65, -4.7], [-2.8, 0.65, -4.7], 0.14);
+    this.addPipe(parent, [-11.8, 0.65, -4.7], [-11.8, 0.65, 2.0], 0.12);
+    this.endDevice();
+
+    // 西南加药间：药剂罐与计量柜。
+    this.beginDevice(parent, 'dosing_room');
+    [-10.5, -8.5].forEach((x) => {
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 1.5, 18), motorMat);
+      tank.position.set(x, 0.75, 6.0);
+      tank.castShadow = true;
+      this.addProp(parent, tank);
+      this.createStatusLight(parent, x, 1.65, 6.0, accent);
+    });
+    this.addBox(parent, [1.2, 1.4, 0.8], [-6.8, 0.7, 6.0], 0x334155, accent);
+    this.createStatusLight(parent, -6.8, 1.55, 6.0, accent);
+    this.endDevice();
+
+    // 南侧稳压罐区：三只立式压力罐。
+    this.beginDevice(parent, 'surge_tank');
+    [-0.5, 2.0, 4.5].forEach((x) => {
+      this.addBox(parent, [1.0, 0.3, 1.0], [x, 0.25, 7.0], 0x334155, accent);
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.6, 18), motorMat);
+      tank.position.set(x, 1.1, 7.0);
+      tank.castShadow = true;
+      this.addProp(parent, tank);
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.42, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), motorMat);
+      cap.position.set(x, 1.9, 7.0);
+      this.addProp(parent, cap);
+      this.createStatusLight(parent, x, 2.35, 7.0, accent);
+    });
+    this.endDevice();
+
+    // 连通管改走中部汇管，避开贴地铭牌与加药/稳压罐设备，不归入任何设备分组。
+    this.addPipe(parent, [5.5, 0.5, -2.5], [5.5, 0.5, 2.0], 0.14);
+    this.addPipe(parent, [-11.8, 0.65, 2.0], [5.5, 0.5, 2.0], 0.12);
+    const valve = new THREE.Mesh(
+      new THREE.TorusGeometry(0.28, 0.06, 8, 16),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5, metalness: 0.4 })
+    );
+    valve.rotation.x = Math.PI / 2;
+    valve.position.set(-1.0, 0.82, 2.0);
+    this.addProp(parent, valve);
+
+    // 加药间与稳压罐区各接一根独立支管：竖段走各自铭牌的 x 空档，横段贴到设备排前。
+    const dosingBranch: [number, number, number][] = [
+      [-6.0, 0.6, 2.0],
+      [-6.0, 0.6, 5.2],
+      [-10.0, 0.6, 5.2]
+    ];
+    const surgeBranch: [number, number, number][] = [
+      [5.5, 0.6, 2.0],
+      [5.5, 0.6, 6.2],
+      [-1.0, 0.6, 6.2]
+    ];
+    [dosingBranch, surgeBranch].forEach((branch) => {
+      for (let i = 1; i < branch.length; i++) {
+        this.addPipe(parent, branch[i - 1], branch[i], 0.1);
+      }
+      const flowPath: [number, number, number][] = branch.map(([x, , z]) => [x, 0.86, z]);
+      this.addFlowLine(parent, flowPath, 0xbae6fd, 6, 0.09, 2.2);
+    });
+
+    // 取水 → 清水池 → 中部汇管向西 → 左侧立管 → 泵组横管 → 出厂，左侧管道全程有水流。
+    this.addFlowLine(parent, [
+      [10.0, 0.32, -2.5],
+      [5.5, 0.78, -2.5],
+      [5.5, 0.78, 2.0],
+      [-11.8, 0.9, 2.0],
+      [-11.8, 0.9, -4.7],
+      [-2.8, 0.86, -4.7]
+    ], 0x7dd3fc, 22, 0.11, 4.6);
+  }
+
+  private updateLowFreqProps() {
+    if (this.statusLights.length) {
+      this.statusLights.forEach((mesh, index) => {
+        const pulse = 0.5 + 0.5 * Math.sin(this.accumulatedTime * 2.2 + index * 0.85);
+        const material = mesh.material as THREE.MeshBasicMaterial;
+        material.opacity = 0.42 + pulse * 0.55;
+        mesh.scale.setScalar(0.88 + pulse * 0.22);
+      });
+    }
+
+    // 光伏组件缓慢追日微调，幅度控制在 ±3° 以内。
+    this.solarPanels.forEach((panel, index) => {
+      panel.rotation.x = -0.38 + Math.sin(this.accumulatedTime * 0.42 + index * 0.16) * 0.05;
+    });
+
+    // 清水池波纹持续滚动，形成水面流动感。
+    this.flowTextures.forEach((texture) => {
+      texture.offset.y = -(this.accumulatedTime * 0.09) % 1;
+      texture.offset.x = (this.accumulatedTime * 0.035) % 1;
+    });
+
+    // 能量流 / 电流 / 水流示踪光点沿各自路径循环推进。
+    this.flowMarkers.forEach((marker) => {
+      const progress = ((this.accumulatedTime * marker.speed) / marker.totalLength + marker.phase) % 1;
+      let distance = progress * marker.totalLength;
+      for (let i = 0; i < marker.segmentLengths.length; i++) {
+        const length = marker.segmentLengths[i];
+        if (distance <= length || i === marker.segmentLengths.length - 1) {
+          const t = length > 0 ? Math.min(1, distance / length) : 0;
+          marker.mesh.position.lerpVectors(marker.points[i], marker.points[i + 1], t);
+          break;
+        }
+        distance -= length;
+      }
+    });
   }
 
   // 3D 相机 Dolly 缩放 (不触动任何 DOM/页面)
@@ -992,9 +1716,11 @@ export class WarehouseScene {
   }
 
   public setTopView() {
+    // 顶视固定对准 32×22 厂房地坪中心，避免各模板 defaultTarget 偏移导致分区被 HUD 裁掉。
+    const floorCenter = new THREE.Vector3(0, 0, 0);
     this.startCameraTransition(
-      new THREE.Vector3(this.defaultTarget.x, 72, this.defaultTarget.z + 0.01),
-      this.defaultTarget,
+      new THREE.Vector3(0, 74, 0.01),
+      floorCenter,
       0.85
     );
   }
@@ -1046,6 +1772,10 @@ export class WarehouseScene {
       case 'pallet_east':
         camOffset.set(-5.0, 4.5, 5.2);
         break;
+      default:
+        // 三个程序化厂区的分区设备统一从西南上方近距俯看。
+        camOffset.set(-5.0, 4.2, 5.4);
+        break;
     }
 
     const endCamPos = target.clone().add(camOffset);
@@ -1061,7 +1791,7 @@ export class WarehouseScene {
   }
 
   public selectEntityByKey(key: EntityKey) {
-    const targetObj = this.interactiveMeshes.find((m) => m.visible && m.userData.entityKey === key);
+    const targetObj = this.interactiveMeshes.find((m) => this.isEffectivelyVisible(m) && m.userData.entityKey === key);
     if (targetObj) {
       const box = new THREE.Box3().setFromObject(targetObj);
       const center = new THREE.Vector3();
@@ -1317,6 +2047,7 @@ export class WarehouseScene {
         });
       }
     }
+    this.refreshPropTheme();
     this.requestRender();
   }
 
@@ -1425,8 +2156,7 @@ export class WarehouseScene {
       const w = this.container.clientWidth;
       const h = this.container.clientHeight;
       if (!w || !h) return;
-      this.camera.aspect = w / h;
-      this.camera.updateProjectionMatrix();
+      this.applyViewOffset();
       this.renderer.setSize(w, h);
       this.requestRender();
     }, { signal });
@@ -1442,6 +2172,16 @@ export class WarehouseScene {
     }, { signal });
   }
 
+  /** Raycaster 不检查父级 visible，隐藏厂房的 GLB 子网格仍可能产生命中，需要沿父链判断有效可见性 */
+  private isEffectivelyVisible(object: THREE.Object3D | null) {
+    let current = object;
+    while (current) {
+      if (!current.visible) return false;
+      current = current.parent;
+    }
+    return true;
+  }
+
   private pickAt(x: number, y: number) {
     const canvas = this.renderer.domElement.getBoundingClientRect();
     this.pointer.set(
@@ -1449,11 +2189,13 @@ export class WarehouseScene {
       1 - ((y - canvas.top) / canvas.height) * 2
     );
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hits = this.raycaster.intersectObjects(this.interactiveMeshes, true);
+    const visibleInteractiveMeshes = this.interactiveMeshes.filter((mesh) => this.isEffectivelyVisible(mesh));
+    const hits = this.raycaster.intersectObjects(visibleInteractiveMeshes, true);
     for (const hit of hits) {
+      if (!this.isEffectivelyVisible(hit.object)) continue;
       let object: THREE.Object3D | null = hit.object;
-      while (object?.visible && !object.userData.entityKey) object = object.parent;
-      if (!object?.visible) continue;
+      while (object && !object.userData.entityKey) object = object.parent;
+      if (!object || !this.isEffectivelyVisible(object)) continue;
       this.pickEntity(object, [hit.point.x, hit.point.y + 0.35, hit.point.z]);
       return;
     }
@@ -1512,7 +2254,7 @@ export class WarehouseScene {
       item.cargoMesh.visible = frame.hasCargo;
       item.cargoMesh.material = frame.cargoIsKraft ? this.agvKraftMat : this.agvWhiteMat;
 
-      item.beltMesh.visible = frame.beltProgress >= 0;
+      item.beltMesh.visible = this.activeProfile.scene.kind === 'warehouse' && frame.beltProgress >= 0;
       if (item.beltMesh.visible) {
         const x = THREE.MathUtils.lerp(beltStartX, pickup.x, frame.beltProgress);
         const deck = agvHeight + item.cargoMesh.position.y;
@@ -1539,6 +2281,9 @@ export class WarehouseScene {
       const curZ = roadMinZ + ((this.accumulatedTime * roadSpeed) % roadSpan);
       this.movingRoadTruck.position.set(28.5, 0.3, curZ);
     }
+
+    // 4. 厂房设备动效：状态灯呼吸、光伏追日、水面波纹与流光示踪
+    this.updateLowFreqProps();
 
   }
 
@@ -1604,6 +2349,7 @@ export class WarehouseScene {
     this.destroyed = true;
     this.lifecycle.abort();
     cancelAnimationFrame(this.reqAnimationId);
+    this.camera.clearViewOffset();
     this.controls.dispose();
     const textures = [this.epoxyNormalMap, this.roadNormalMap].filter((value) => value !== null);
     this.disposeResources(this.scene, textures);

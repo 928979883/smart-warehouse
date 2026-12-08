@@ -1,21 +1,40 @@
 <template>
-  <div class="smart-warehouse-app" :class="{ 'is-compact': isCompact }">
+  <div class="smart-warehouse-app" :class="{ 'is-compact': isCompact, 'is-hud-collapsed': hudCollapsed }">
     <LoadingOverlay ref="loadingRef" @retry="initializeScene" />
 
     <div v-if="!isCleanMode" class="hud-layer" :style="{ '--hud-scale': hudScale }" :inert="!sceneReady">
-      <HeaderBar :theme="currentTheme" @toggle-theme="handleToggleTheme" />
-      <LeftTelemetryHud :fleet="fleet" :is-paused="isPaused" :expanded="openPanel === 'operations'" />
+      <HeaderBar
+        :theme="currentTheme"
+        :site="activeFactory.site"
+        :factories="factoryTemplates"
+        :active-id="activeFactoryId"
+        :hud-collapsed="hudCollapsed"
+        @toggle-theme="handleToggleTheme"
+        @change-factory="handleFactoryChange"
+        @toggle-hud="handleToggleHud"
+      />
+      <TopKpiStrip v-if="!isCompact && !hudCollapsed" :kpis="activeFactory.kpis" />
+      <LeftTelemetryHud
+        v-if="!hudCollapsed"
+        :fleet="fleet"
+        :is-paused="isPaused"
+        :expanded="openPanel === 'operations'"
+        :template="activeFactory"
+      />
       <RightEquipmentHud
+        v-if="!hudCollapsed"
         :current-mode="viewMode"
         :is-paused="isPaused"
         :expanded="openPanel === 'facilities'"
+        :template="activeFactory"
         @zoom-in="handleZoom(0.80)"
         @zoom-out="handleZoom(1.25)"
         @reset-view="handleResetView"
         @top-view="handleTopView"
         @toggle-play="handleTogglePlay"
       />
-      <nav v-if="isCompact" class="compact-panel-switcher" aria-label="仓储指标面板">
+      <BottomOperationsHud v-if="!isCompact && !hudCollapsed" :template="activeFactory" />
+      <nav v-if="isCompact && !hudCollapsed" class="compact-panel-switcher" aria-label="仓储指标面板">
         <button
           type="button"
           aria-controls="warehouse-operations"
@@ -29,7 +48,6 @@
           @click="togglePanel('facilities')"
         >设施与冷链</button>
       </nav>
-      <TipBar />
     </div>
 
     <AnchoredPopup
@@ -49,13 +67,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import HeaderBar from './components/HeaderBar.vue';
+import TopKpiStrip from './components/TopKpiStrip.vue';
 import LeftTelemetryHud from './components/LeftTelemetryHud.vue';
 import RightEquipmentHud from './components/RightEquipmentHud.vue';
-import TipBar from './components/TipBar.vue';
+import BottomOperationsHud from './components/BottomOperationsHud.vue';
 import AnchoredPopup from './components/AnchoredPopup.vue';
 import LoadingOverlay from './components/LoadingOverlay.vue';
+import { factoryTemplates, getFactoryTemplate } from './config/factoryTemplate';
 import { WarehouseScene } from './core/WarehouseScene';
 import { AGV_PHASE_LABELS } from './core/agvSimulation';
 import { ENTITY_DATA } from './core/constants';
@@ -70,7 +90,10 @@ const sceneReady = ref(false);
 const viewMode = ref<ViewMode>('reset');
 const isPaused = ref(false);
 const currentTheme = ref<'cyber' | 'studio'>('cyber');
+const activeFactoryId = ref(factoryTemplates[0].id);
+const activeFactory = computed(() => getFactoryTemplate(activeFactoryId.value));
 const openPanel = ref<CompactPanel | null>(null);
+const hudCollapsed = ref(false);
 const fleet = ref<AgvFleet>({ vehicles: [], speed: 0, lapSeconds: 0 });
 let sceneInstance: WarehouseScene | null = null;
 
@@ -111,11 +134,11 @@ const hudScale = computed(() => {
   return !isCompact.value && width && height ? Math.min(1, width / 1120, height / 640) : 1;
 });
 const safeBounds = computed(() => {
-  const margin = isCompact.value || isCleanMode ? 12 : 344 * hudScale.value;
+  const margin = isCompact.value || isCleanMode || hudCollapsed.value ? 12 : 344 * hudScale.value;
   return {
     left: margin,
     right: viewport.value.width - margin,
-    bottom: viewport.value.height - (isCompact.value && !isCleanMode ? 138 : 24)
+    bottom: viewport.value.height - (isCleanMode || hudCollapsed.value ? 24 : isCompact.value ? 138 : 196)
   };
 });
 
@@ -141,6 +164,28 @@ function togglePanel(panel: CompactPanel) {
 function handleToggleTheme() {
   if (sceneInstance) currentTheme.value = sceneInstance.toggleTheme();
 }
+
+function handleToggleHud() {
+  hudCollapsed.value = !hudCollapsed.value;
+  openPanel.value = null;
+  closePopup();
+}
+
+// 底部预留只随视口/布局断点变化。收起展开 HUD 不改变相机投影，
+// 否则 setViewOffset / clearViewOffset 会重算投影矩阵，导致三维主体缩放跳动。
+function syncBottomInset() {
+  const inset = isCleanMode || isCompact.value ? 0 : 178 * hudScale.value;
+  sceneInstance?.setBottomInset(inset);
+}
+
+function handleFactoryChange(id: string) {
+  activeFactoryId.value = id;
+  closePopup();
+  sceneInstance?.applyFactoryProfile(activeFactory.value);
+  viewMode.value = 'reset';
+}
+
+watch([isCompact, hudScale], syncBottomInset);
 
 function handleZoom(ratio: number) {
   sceneInstance?.zoomCamera(ratio);
@@ -212,6 +257,11 @@ async function initializeScene() {
   }
 
   sceneInstance = scene;
+  if (import.meta.env.DEV) {
+    (window as Window & { __warehouseScene?: WarehouseScene }).__warehouseScene = scene;
+  }
+  syncBottomInset();
+  scene.applyFactoryProfile(activeFactory.value, false);
   scene.onPick((entity) => {
     openPanel.value = null;
     selection.value = entity;
@@ -384,7 +434,20 @@ html, body {
   gap: 6px;
 }
 
+.smart-warehouse-app.is-compact .factory-switcher {
+  height: 44px;
+  padding: 0 6px;
+}
+.smart-warehouse-app.is-compact .factory-icon {
+  display: none;
+}
+.smart-warehouse-app.is-compact .factory-switcher select {
+  max-width: 112px;
+  font-size: 11px;
+}
+
 .smart-warehouse-app.is-compact .theme-toggle-btn,
+.smart-warehouse-app.is-compact .hud-toggle-btn,
 .smart-warehouse-app.is-compact .fullscreen-btn {
   justify-content: center;
   width: 44px;
@@ -392,7 +455,8 @@ html, body {
   padding: 0;
 }
 
-.smart-warehouse-app.is-compact .theme-btn-text {
+.smart-warehouse-app.is-compact .theme-btn-text,
+.smart-warehouse-app.is-compact .hud-btn-text {
   display: none;
 }
 

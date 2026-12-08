@@ -22,7 +22,19 @@ export type EntityKey =
   | 'truck_dock2'
   | 'outbound_truck'
   | 'agv_robot'
-  | 'cold_storage';
+  | 'cold_storage'
+  | 'solar_array'
+  | 'battery_cabinet'
+  | 'charging_pile'
+  | 'power_distribution'
+  | 'hv_switchgear'
+  | 'main_transformer'
+  | 'lv_switchgear'
+  | 'cable_trench'
+  | 'clear_well'
+  | 'pump_group'
+  | 'dosing_room'
+  | 'surge_tank';
 
 export type ViewMode = 'reset' | 'top' | 'custom';
 

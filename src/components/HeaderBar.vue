@@ -6,32 +6,40 @@
         <div class="status-pulse-ring">
           <div class="status-dot"></div>
         </div>
-        <span class="live-tag">场景演示</span>
+        <span class="live-tag">{{ site.modeLabel }}</span>
       </div>
       <div class="brand-info">
-        <div class="brand-hub">自动化仓储管控中心</div>
-        <div class="brand-code">NODE #WH-A01 · 数字孪生演示数据</div>
+        <div class="brand-hub">{{ site.name }}</div>
+        <div class="brand-code">{{ site.code }} · {{ site.modeLabel }}</div>
       </div>
     </div>
 
     <!-- 中间：平台主标题与科技装饰轨 -->
     <div class="header-center-group">
-      <div class="main-title">智慧仓储数字孪生管控平台</div>
+      <div class="main-title">数字孪生管控平台</div>
       <div class="sub-title-track">
         <span class="track-deco-left"></span>
-        <span class="sub-title">SMART WAREHOUSE DIGITAL TWIN PLATFORM</span>
+        <span class="sub-title">DIGITAL TWIN CONTROL PLATFORM</span>
         <span class="track-deco-right"></span>
       </div>
     </div>
 
     <!-- 右侧：天气气象、实时时钟与全屏 -->
     <div class="header-right-group">
+      <!-- 厂房模板切换 -->
+      <label class="factory-switcher" title="切换厂房模板">
+        <span class="factory-icon">🏭</span>
+        <select :value="activeId" @change="onFactoryChange" aria-label="切换厂房模板">
+          <option v-for="factory in factories" :key="factory.id" :value="factory.id">{{ factory.label }}</option>
+        </select>
+      </label>
+
       <!-- 实时气象感知 -->
       <div class="weather-card">
         <div class="weather-main">
-          <span class="weather-icon">⛅</span>
-          <span class="weather-temp">24<span class="temp-unit">°C</span></span>
-          <span class="weather-cond">晴间多云</span>
+          <span class="weather-icon">{{ site.weatherIcon }}</span>
+          <span class="weather-temp">{{ site.weatherTemp }}</span>
+          <span class="weather-cond">{{ site.weatherText }}</span>
         </div>
       </div>
 
@@ -54,6 +62,21 @@
         <span class="theme-btn-text">{{ theme === 'cyber' ? '赛博深空' : '白昼展厅' }}</span>
       </button>
 
+      <!-- 收起 / 展开三侧数据面板与顶部 KPI 概览，保留顶栏控制与设备详情卡 -->
+      <button
+        class="hud-toggle-btn"
+        @click="$emit('toggle-hud')"
+        :aria-label="hudCollapsed ? '展开数据面板' : '收起数据面板'"
+        :title="hudCollapsed ? '展开数据面板' : '收起数据面板，沉浸查看 3D 场景'"
+        :aria-pressed="hudCollapsed"
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="2" y="3" width="20" height="18" rx="2" />
+          <path v-if="!hudCollapsed" d="M7 3v18M17 3v18" />
+        </svg>
+        <span class="hud-btn-text">{{ hudCollapsed ? '展开面板' : '收起面板' }}</span>
+      </button>
+
       <!-- 全屏沉浸按钮 -->
       <button v-if="canFullscreen" class="fullscreen-btn" @click="toggleFullscreen" title="切换全屏沉浸大屏" aria-label="切换全屏">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
@@ -66,14 +89,25 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue';
+import type { FactoryTemplate, SiteProfile } from '../config/factoryTemplate';
 
 defineProps<{
   theme?: 'cyber' | 'studio';
+  site: SiteProfile;
+  factories: FactoryTemplate[];
+  activeId: string;
+  hudCollapsed?: boolean;
 }>();
 
-defineEmits<{
+const emit = defineEmits<{
   (e: 'toggle-theme'): void;
+  (e: 'change-factory', id: string): void;
+  (e: 'toggle-hud'): void;
 }>();
+
+function onFactoryChange(event: Event) {
+  emit('change-factory', (event.target as HTMLSelectElement).value);
+}
 
 const currentTime = ref('');
 const currentDate = ref('');
@@ -247,6 +281,36 @@ onUnmounted(() => {
   gap: 14px;
   justify-content: flex-end;
 }
+
+.factory-switcher {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 7px 0 9px;
+  border: 1px solid rgba(0, 240, 255, 0.3);
+  border-radius: 6px;
+  background: rgba(0, 240, 255, 0.08);
+  color: #00f0ff;
+}
+.factory-icon {
+  font-size: 12px;
+  line-height: 1;
+}
+.factory-switcher select {
+  max-width: 130px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #e2f8ff;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.factory-switcher select option {
+  background: #0f1b2c;
+  color: #e2f8ff;
+}
 .weather-card {
   display: flex;
   align-items: center;
@@ -302,7 +366,8 @@ onUnmounted(() => {
   font-size: 10px;
   color: #64748b;
 }
-.theme-toggle-btn {
+.theme-toggle-btn,
+.hud-toggle-btn {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -318,11 +383,16 @@ onUnmounted(() => {
   transition: all 0.2s;
   white-space: nowrap;
 }
-.theme-toggle-btn:hover {
+.theme-toggle-btn:hover,
+.hud-toggle-btn:hover {
   background: rgba(0, 240, 255, 0.20);
   border-color: #00f0ff;
   box-shadow: 0 0 10px rgba(0, 240, 255, 0.35);
   transform: translateY(-1px);
+}
+.hud-toggle-btn[aria-pressed="true"] {
+  background: rgba(0, 240, 255, 0.24);
+  border-color: #00f0ff;
 }
 .theme-btn-icon {
   font-size: 12px;
@@ -345,5 +415,34 @@ onUnmounted(() => {
   color: #00f0ff;
   border-color: rgba(0, 240, 255, 0.5);
   box-shadow: 0 0 10px rgba(0, 240, 255, 0.3);
+}
+
+/* 顶栏中央标题是绝对居中，右侧控件变宽会压到它；先收成图标按钮腾出空间 */
+@media (max-width: 1700px) {
+  .header-right-group {
+    gap: 8px;
+  }
+  .theme-btn-text,
+  .hud-btn-text {
+    display: none;
+  }
+  .theme-toggle-btn,
+  .hud-toggle-btn {
+    justify-content: center;
+    width: 30px;
+    padding: 0;
+  }
+}
+
+@media (max-width: 1400px) {
+  .weather-card,
+  .header-v-divider,
+  .clock-card,
+  .sub-title-track {
+    display: none;
+  }
+  .factory-switcher select {
+    max-width: 104px;
+  }
 }
 </style>

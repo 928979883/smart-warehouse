@@ -5,40 +5,29 @@
     <div class="hud-card">
       <div class="hud-card-header">
         <div class="header-left">
-          <span class="hud-icon amber">🚛</span>
+          <span class="hud-icon amber">{{ dockIcon }}</span>
           <div>
-            <div class="hud-title">月台泊位调度</div>
-            <div class="hud-subtitle">DOCKING BAYS</div>
+            <div class="hud-title">{{ template.dockTitle }}</div>
+            <div class="hud-subtitle">{{ template.dockSubtitle }}</div>
           </div>
         </div>
         <div class="status-badge amber">
-          3/3 满载
+          {{ template.docks.length }}/{{ template.docks.length }} {{ template.dockStatusLabel }}
         </div>
       </div>
 
       <div class="dock-list">
-        <div class="dock-item active">
+        <div
+          v-for="(dock, index) in template.docks"
+          :key="dock.name"
+          class="dock-item"
+          :class="{ active: index === 0 }"
+        >
           <div class="dock-title-row">
-            <span class="dock-name">1号月台 (伸缩滚筒)</span>
-            <span class="dock-tag green">高速驳运中</span>
+            <span class="dock-name">{{ dock.name }}</span>
+            <span class="dock-tag" :class="dock.tone">{{ dock.status }}</span>
           </div>
-          <div class="dock-desc">自动化输送线 120件/分 · 联动AGV接驳</div>
-        </div>
-
-        <div class="dock-item">
-          <div class="dock-title-row">
-            <span class="dock-name">2号月台 (冷链重挂)</span>
-            <span class="dock-tag blue">温控对接</span>
-          </div>
-          <div class="dock-desc">生鲜冷链挂车 · 气密通道密封完成</div>
-        </div>
-
-        <div class="dock-item">
-          <div class="dock-title-row">
-            <span class="dock-name">3号月台 (干线厢车)</span>
-            <span class="dock-tag purple">出库装卸</span>
-          </div>
-          <div class="dock-desc">标准集装箱挂车 · 托盘集货出库</div>
+          <div class="dock-desc">{{ dock.desc }}</div>
         </div>
       </div>
     </div>
@@ -47,47 +36,76 @@
     <div class="hud-card">
       <div class="hud-card-header">
         <div class="header-left">
-          <span class="hud-icon teal">❄️</span>
+          <span class="hud-icon teal">{{ conditionIcon }}</span>
           <div>
-            <div class="hud-title">恒温冷链气密仓</div>
-            <div class="hud-subtitle">CLIMATE CONTROL</div>
+            <div class="hud-title">{{ template.coldTitle }}</div>
+            <div class="hud-subtitle">{{ template.coldSubtitle }}</div>
           </div>
         </div>
         <div class="status-badge green">
-          100% 达标
+          {{ template.coldStatusLabel }}
         </div>
       </div>
 
       <div class="temp-hero-row">
         <div class="temp-val-group">
-          <span class="temp-val">-18.2</span>
-          <span class="temp-unit">°C</span>
+          <span class="temp-val">{{ template.coldChain.temperature }}</span>
+          <span class="temp-unit">{{ template.coldUnit }}</span>
         </div>
         <div class="temp-target">
-          <span class="target-label">温控标准区间</span>
-          <span class="target-range">-18.0 ± 0.5 °C</span>
+          <span class="target-label">标准区间</span>
+          <span class="target-range">{{ template.coldChain.target }}</span>
         </div>
       </div>
 
       <div class="env-metrics-grid">
         <div class="env-metric-item">
-          <span class="env-label">库内湿度</span>
-          <span class="env-val">48% <small>RH</small></span>
+          <span class="env-label">{{ template.coldMetricLabels[0] }}</span>
+          <span class="env-val">{{ template.coldChain.humidity }}</span>
         </div>
         <div class="env-metric-item">
-          <span class="env-label">气密压差</span>
-          <span class="env-val">+25 <small>Pa</small></span>
+          <span class="env-label">{{ template.coldMetricLabels[1] }}</span>
+          <span class="env-val">{{ template.coldChain.pressure }}</span>
         </div>
         <div class="env-metric-item">
-          <span class="env-label">双机冗余</span>
-          <span class="env-val green">主备正常</span>
+          <span class="env-label">{{ template.coldMetricLabels[2] }}</span>
+          <span class="env-val green">{{ template.coldChain.redundancy }}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 模块 3：设备运行健康 -->
+    <div class="hud-card device-card">
+      <div class="hud-card-header">
+        <div class="header-left">
+          <span class="hud-icon green">⚙️</span>
+          <div>
+            <div class="hud-title">{{ template.deviceTitle }}</div>
+            <div class="hud-subtitle">{{ template.deviceSubtitle }}</div>
+          </div>
+        </div>
+        <div class="status-badge green">健康度 {{ deviceHealth }}</div>
+      </div>
+
+      <div class="device-list">
+        <div v-for="device in template.devices" :key="device.name" class="device-row" :title="device.detail">
+          <div class="device-line">
+            <span class="device-dot" :class="device.tone"></span>
+            <span class="device-name">{{ device.name }}</span>
+            <span class="device-detail">{{ device.detail }}</span>
+            <span class="device-status" :class="device.tone">{{ device.status }}</span>
+            <span class="device-value">{{ device.value }}</span>
+          </div>
+          <div class="device-track">
+            <i :class="device.tone" :style="{ width: `${device.progress}%` }"></i>
+          </div>
         </div>
       </div>
     </div>
 
     </div>
 
-    <!-- 模块 3：3D 场景与视角控制坞 -->
+    <!-- 模块 4：3D 场景与视角控制坞 -->
     <div class="hud-card controls-card">
       <div class="hud-card-header compact">
         <div class="header-left">
@@ -146,13 +164,37 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
+import type { FactoryTemplate } from '../config/factoryTemplate';
 import type { ViewMode } from '../types/warehouse';
 
-defineProps<{
+const props = defineProps<{
   currentMode: ViewMode;
   isPaused: boolean;
   expanded: boolean;
+  template: FactoryTemplate;
 }>();
+
+const dockIcon = computed(() => ({
+  warehouse: '🚛',
+  microgrid: '⚡',
+  substation: '🔌',
+  pump: '💧'
+}[props.template.scene.kind]));
+
+const conditionIcon = computed(() => ({
+  warehouse: '❄️',
+  microgrid: '🔋',
+  substation: '🌡️',
+  pump: '💧'
+}[props.template.scene.kind]));
+
+const deviceHealth = computed(() => {
+  const devices = props.template.devices;
+  if (!devices.length) return '0%';
+  const average = devices.reduce((sum, item) => sum + item.progress, 0) / devices.length;
+  return `${Math.round(average)}%`;
+});
 
 defineEmits<{
   (e: 'zoom-in'): void;
@@ -174,6 +216,7 @@ defineEmits<{
   flex-direction: column;
   gap: 12px;
   width: 290px;
+  max-height: calc(100% - 256px);
   pointer-events: auto;
   user-select: none;
 }
@@ -181,11 +224,30 @@ defineEmits<{
 .equipment-metrics {
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
   gap: 12px;
+  overflow-y: auto;
+  padding-right: 3px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 240, 255, 0.25) transparent;
+}
+
+.equipment-metrics::-webkit-scrollbar {
+  width: 4px;
+}
+.equipment-metrics::-webkit-scrollbar-thumb {
+  background: rgba(0, 240, 255, 0.25);
+  border-radius: 2px;
+}
+
+.controls-card {
+  flex-shrink: 0;
 }
 
 /* 赛博微晶卡片基础 */
 .hud-card {
+  flex-shrink: 0;
   background: linear-gradient(135deg, rgba(11, 18, 30, 0.88) 0%, rgba(15, 23, 42, 0.78) 100%);
   border: 1px solid rgba(0, 240, 255, 0.22);
   border-radius: 12px;
@@ -250,6 +312,10 @@ defineEmits<{
 .hud-icon.cyan {
   background: rgba(0, 240, 255, 0.18);
   border: 1px solid rgba(0, 240, 255, 0.35);
+}
+.hud-icon.green {
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(16, 185, 129, 0.35);
 }
 
 .hud-title {
@@ -485,4 +551,71 @@ defineEmits<{
 .playback-label-short {
   display: none;
 }
+
+/* 设备运行健康 */
+.device-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.device-row {
+  min-width: 0;
+}
+.device-line {
+  display: grid;
+  grid-template-columns: 7px 58px minmax(0, 1fr) 30px 38px;
+  align-items: center;
+  gap: 5px;
+  font-size: 9px;
+}
+.device-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 5px currentColor;
+}
+.device-dot.cyan, .device-status.cyan { color: #22d3ee; }
+.device-dot.green, .device-status.green { color: #34d399; }
+.device-dot.amber, .device-status.amber { color: #fbbf24; }
+.device-dot.purple, .device-status.purple { color: #c084fc; }
+.device-dot.red, .device-status.red { color: #fb7185; }
+.device-name {
+  color: #e2e8f0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.device-detail {
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.device-status {
+  font-weight: 700;
+  text-align: center;
+}
+.device-value {
+  color: #f1f5f9;
+  font-family: ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.device-track {
+  height: 3px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.device-track i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+}
+.device-track i.cyan { background: #22d3ee; }
+.device-track i.green { background: #34d399; }
+.device-track i.amber { background: #fbbf24; }
+.device-track i.purple { background: #c084fc; }
+.device-track i.red { background: #fb7185; }
 </style>
