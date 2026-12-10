@@ -46,7 +46,7 @@ https://github.com/user-attachments/assets/c100f24e-c684-498b-a913-01fa0e48ea68
 - **🚚 工业货车与座舱细节透视**：透明物理玻璃车窗可看清方向盘、中控屏等内饰，PBR 清漆车身与防频闪车灯；
 - **📊 仓内全息遥测大屏**：场景内自发光大屏动态呈现 AGV 轨迹波形、冷库温度、月台泊位状态与实时吞吐率；
 - **🖥️ 业务监控面板 (HUD)**：顶栏时钟/天气/全屏，顶部全局 KPI 条，左侧运营态势，右侧泊位监控与 3D 视角控制坞，底部 24H 趋势与事件流；
-- **🗂️ 一键收起数据面板**：顶栏右侧「收起面板」按钮可隐藏左/右/下三侧面板与顶部 KPI 概览，进入纯 3D 沉浸视图；再次点击展开，顶栏控制、厂房切换与设备详情卡始终可用；
+- **🗂️ 一键收起数据面板**：顶栏右侧「收起面板」按钮可隐藏左/右/下三侧面板与顶部 KPI 概览，进入纯 3D 沉浸视图；收起/展开只作用于 HUD，相机投影与三维主体缩放保持不变；再次点击展开，顶栏控制、厂房切换与设备详情卡始终可用；
 - **🔍 智能交互与平滑运镜**：点击任意设备（货车、AGV、传送带、机械臂、托盘垛等），镜头自动平滑推近并弹出吸附式信息卡片，点空白处退出。
 
 ---
@@ -112,7 +112,7 @@ smart-warehouse/
 │   ├── config/                     # ★ 厂房模板配置中心（换厂房只改这里）
 │   │   └── factoryTemplate.ts      # 站点信息、顶部 KPI、左右/底部面板全部文案与指标
 │   ├── components/                 # 大屏 HUD 组件（纯展示层，只接收数据/回调）
-│   │   ├── HeaderBar.vue           # 顶部指挥栏：站点、时钟、天气、主题切换、全屏
+│   │   ├── HeaderBar.vue           # 顶部指挥栏：站点、时钟、天气、厂房模板、主题切换、面板收起、全屏
 │   │   ├── TopKpiStrip.vue         # 顶部全局 KPI 条
 │   │   ├── LeftTelemetryHud.vue    # 左侧态势栏：吞吐/AGV/库容/库区负荷热力
 │   │   ├── RightEquipmentHud.vue   # 右侧控制栏：月台/冷链/设备健康 + 3D 视角控制坞
@@ -145,8 +145,9 @@ smart-warehouse/
 
 ```text
 ┌───────────────────── Vue 3 视图层 ─────────────────────┐
-│  HeaderBar / LeftTelemetryHud / RightEquipmentHud      │
-│  AnchoredPopup / LoadingOverlay / TipBar               │
+│  HeaderBar / TopKpiStrip / LeftTelemetryHud             │
+│  RightEquipmentHud / BottomOperationsHud               │
+│  AnchoredPopup / LoadingOverlay                         │
 │                    ▲ 回调（fleet 更新/拾取/弹窗坐标）      │
 │                    │                    │命令（切主题/暂停/聚焦）│
 └────────────────────┼────────────────────▼───────────────┘
@@ -164,21 +165,22 @@ smart-warehouse/
 
 **关键理解点**：
 
-1. **`App.vue` 是唯一入口**：它在 `onMounted` 中 `new WarehouseScene(canvasContainer)`，然后通过 4 个回调接收引擎事件：
+1. **`App.vue` 是唯一入口**：它在 `onMounted` 中 `new WarehouseScene(canvasContainer)`，然后通过 5 个回调接收引擎事件：
    - `onPick`：用户点击了设备 → 显示 `AnchoredPopup`；
    - `onFleetUpdate`：AGV 车队状态变化 → 刷新左侧/右侧 HUD；
    - `onPositionUpdate`：被跟踪设备的 3D→2D 屏幕投影坐标 → 让弹窗吸附跟随；
-   - `onBlankClick` / `onManualView`：点空白/手动拖视角 → 收起弹窗、同步 UI 状态。
+   - `onManualView`：手动拖视角 → 同步右侧视角控制坞状态；
+   - `onBlankClick`：点空白处 → 收起弹窗。
 2. **引擎→Vue 方向是回调，Vue→引擎方向是公开方法**：如 `scene.toggleTheme()`、`scene.setAnimationPaused()`、`scene.zoomCamera()`、`scene.resetCameraView()` 等，快捷键和右侧控制坞都是调这些方法。
 3. **动画是纯函数驱动的**：`agvSimulation.ts` 里的 `getAgvFrame(elapsed, id, ...)` 根据流逝时间算出每台 AGV 在环线上的进度、相位（月台接驳 / 重载运输 / 空车回流），`WarehouseScene` 只负责把结果套到模型节点上。想调 AGV 数量、圈速只改这一个文件。
 
 **推荐阅读顺序**（约 1~2 天可上手）：
 
-1. `src/types/warehouse.ts`（65 行）—— 先认识领域模型；
-2. `src/App.vue`（494 行）—— 看两层的桥接与 HUD 组装；
-3. `src/core/constants.ts`（100 行）—— 看设备弹窗数据怎么定义；
+1. `src/types/warehouse.ts`（77 行）—— 先认识领域模型；
+2. `src/App.vue`（558 行）—— 看两层的桥接与 HUD 组装；
+3. `src/core/constants.ts`（244 行）—— 看设备弹窗数据怎么定义；
 4. `src/core/agvSimulation.ts`（34 行）—— 理解纯函数动画思路；
-5. `src/core/WarehouseScene.ts`（1614 行）—— 按功能分块读：模型加载 → 主题 → 动画 → 拾取。
+5. `src/core/WarehouseScene.ts`（2360 行）—— 按功能分块读：模型加载 → 主题 → 动画 → 拾取。
 6. 进阶：`docs/ARCHITECTURE.md` —— 建模规范、坐标约定、防 Z-Fighting、缓存部署等细节。
 
 ---
@@ -226,7 +228,15 @@ smart-warehouse/
 4. 接真实接口时，把 `App.vue` 的 `activeFactory` 换成接口返回的同结构对象即可；
 5. 小屏/手机布局会自动隐藏 KPI 条与底部通栏，侧栏改为抽屉切换。
 
-顶栏的「收起面板 / 展开面板」按钮由 `App.vue` 的 `hudCollapsed` 驱动：收起时用 `v-if` 卸载左/右/下三侧面板、顶部 KPI 条与紧凑布局的抽屉切换栏，顶栏控制与厂房切换保持可见；`AnchoredPopup` 不在收起范围内，设备点击详情仍可正常使用。`syncBottomInset()` 只依赖 `isCompact` / `hudScale`，不随 `hudCollapsed` 变化，因此切换时不会触发 `camera.setViewOffset()` / `clearViewOffset()`，三维相机投影与主体缩放保持不变；仅 `safeBounds` 在收起时放宽弹窗可用边距。`?clean=1` 仍是无 HUD 的纯预览模式，与该按钮互不影响。
+---
+
+## 🗂️ HUD 收起 / 展开与三维视图解耦
+
+顶栏的「收起面板 / 展开面板」按钮由 `App.vue` 的 `hudCollapsed` 驱动：收起时用 `v-if` 卸载左/右/下三侧面板、顶部 KPI 条与紧凑布局的抽屉切换栏，`HeaderBar` 保持可见，厂房切换、主题/全屏与设备点击详情（`AnchoredPopup` 不在收起范围内）仍可正常使用；再次点击原样展开。
+
+关键约束：**收起/展开不得改变三维相机**。`syncBottomInset()` 只依赖 `isCleanMode` / `isCompact` / `hudScale`，`watch([isCompact, hudScale], syncBottomInset)` 不监听 `hudCollapsed`，因此切换时不会触发 `camera.setViewOffset()` / `clearViewOffset()`。`setViewOffset` 会按 `fullHeight = 画布高 + 底部预留` 重算投影矩阵，若让它随 HUD 状态在 `0` 与 `178 * hudScale` 之间切换，三维主体就会缩放跳动。现在切换前后 `camera.projectionMatrix`、`fov`、`aspect`、相机位置与 `bottomInset` 均保持一致；仅 `safeBounds` 在收起时放宽弹窗可用边距（纯 UI 层，且 `handleToggleHud()` 会先 `closePopup()`，无弹窗位置跳动）。
+
+`?clean=1` 仍是无 HUD 的纯预览模式，与该按钮互不影响。
 
 ---
 
