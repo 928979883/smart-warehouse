@@ -6,7 +6,7 @@ import type { AgvPhase } from '../types/warehouse';
  * 切换厂房时只改这里的 profile；3D 场景与 HUD 都会同步刷新。
  */
 export type PanelTone = 'cyan' | 'blue' | 'green' | 'amber' | 'purple' | 'red';
-export type FactoryKind = 'warehouse' | 'microgrid' | 'substation' | 'pump';
+export type FactoryKind = 'warehouse' | 'microgrid' | 'substation' | 'pump' | 'meter';
 
 export interface SceneProfile {
   kind: FactoryKind;
@@ -688,7 +688,144 @@ const pumpTemplate: FactoryTemplate = {
   }
 };
 
+// 威胜科技园：按公开资料核实的「电表一体流」工艺链做语义化原型。
+// 1 号厂房 SMT 电装 → 插件后焊 → 总装 → 耐压/老化/自动校表 → 包装，
+// 四个分区围合中央场坪，入口处复刻 30㎡ 玻璃「智能驾驶舱」。
+// 注意：公开资料没有总平面图与设备坐标，分区尺寸为可建模的示意值。
+const meterTemplate: FactoryTemplate = {
+  ...warehouseTemplate,
+  id: 'WASION-E05',
+  label: '威胜智能制造中心',
+  scene: {
+    kind: 'meter',
+    accent: '#22d3ee',
+    zoneLabels: ['SMT 电装区', '插件后焊区', '总装装配区', '后加工包装区'],
+    zoneAnchors: [[-8.5, 0.15, -5.5], [6.0, 0.15, -5.5], [6.0, 0.15, 5.0], [-8.5, 0.15, 5.0]],
+    zoneSizes: [[12, 7], [12, 7], [12, 7], [12, 7]],
+    dockLabels: [],
+    dockAnchors: [],
+    cameraPosition: [56, 48, 55],
+    cameraTarget: [-2.5, 0.5, -2.5]
+  },
+  site: {
+    name: '威胜智能制造管控中心',
+    code: 'NODE #WASION-E05',
+    modeLabel: '智能电表产线演示数据',
+    weatherIcon: '☀️',
+    weatherTemp: '26°C',
+    weatherText: '晴'
+  },
+  kpis: [
+    { label: '产线节拍', value: '5.5', unit: '秒/台', delta: '↑ 18%', deltaTone: 'good', tone: 'cyan' },
+    { label: '单相自动化率', value: '96.0', unit: '%', delta: '↑ 2.4%', deltaTone: 'good', tone: 'green' },
+    { label: '今日下线', value: '12,860', unit: '只', delta: '↑ 7.2%', deltaTone: 'good', tone: 'blue' },
+    { label: '关键工序直通率', value: '99.2', unit: '%', delta: '平稳', deltaTone: 'flat', tone: 'purple' },
+    { label: '实时异常', value: '1', unit: '起', delta: '需关注', deltaTone: 'warn', tone: 'amber' }
+  ],
+  throughput: {
+    title: '智能电表产出总览',
+    subtitle: 'METER PRODUCTION OVERVIEW',
+    heroLabel: '今日下线总量',
+    inboundLabel: 'SMT 投板',
+    outboundLabel: '成品下线',
+    targetLabel: '当日目标达成率',
+    total: '12,860',
+    unit: '只',
+    inbound: '13,240',
+    outbound: '12,860',
+    target: '14,000只',
+    achieved: '91.9%',
+    trend: '7.2%'
+  },
+  fleetModes: [
+    { key: 'loaded', label: '载料配送', tone: 'cyan' },
+    { key: 'returning', label: '空车回流', tone: 'purple' },
+    { key: 'pickup', label: '线边接驳', tone: 'amber' }
+  ],
+  capacity: {
+    title: '老化房与校表工位',
+    subtitle: 'AGING & CALIBRATION',
+    utilizationLabel: '老化房占用率',
+    rate: '78.0',
+    used: '78',
+    total: '100',
+    remaining: '22 工位',
+    zones: [
+      { label: '单相表线', value: '96% 自动化', tone: 'green' },
+      { label: '三相表线', value: '93% 自动化', tone: 'blue' },
+      { label: '物联表线', value: '92.0%', tone: 'amber' }
+    ]
+  },
+  zoneLoad: {
+    columns: ['08', '10', '12', '14', '16', '18'],
+    rows: [
+      { name: 'SMT 电装', values: [68, 76, 82, 84, 78, 70] },
+      { name: '插件后焊', values: [58, 66, 72, 74, 68, 60] },
+      { name: '总装装配', values: [74, 82, 88, 86, 80, 72] },
+      { name: '后加工包装', values: [66, 74, 80, 78, 72, 64] }
+    ]
+  },
+  dockTitle: '产线与关键工位',
+  dockSubtitle: 'PRODUCTION LINES',
+  dockStatusLabel: '产线运行中',
+  docks: [
+    { name: 'L1 单相表自动线', status: '5.5 秒/台', desc: '装配到包装一体流 · 自动化 96%', tone: 'green' },
+    { name: 'L2 三相表线', status: '柔性换型', desc: '多规格共线 · 自动化 93%', tone: 'blue' },
+    { name: 'L3 物联表线', status: '待命', desc: 'NB-IoT 模块工位 · 计划 18:30 切换', tone: 'amber' }
+  ],
+  coldTitle: '老化与质量检测',
+  coldSubtitle: 'AGING & QUALITY',
+  coldUnit: '°C',
+  coldStatusLabel: '质量稳定',
+  coldMetricLabels: ['老化温度', '直通率', '耐压测试'],
+  coldChain: {
+    temperature: '62.0',
+    target: '≤ 70.0 °C',
+    humidity: '99.2%',
+    pressure: '4 kV',
+    redundancy: 'AOI 在线'
+  },
+  deviceTitle: '产线设备健康',
+  devices: [
+    { name: '高速贴片机', status: '运行', detail: '12秒/拼板', value: '98.4%', progress: 98, tone: 'green' },
+    { name: 'AOI 光学检测', status: '运行', detail: 'AI 视觉复检', value: '99.1%', progress: 99, tone: 'cyan' },
+    { name: '机器人装配', status: '运行', detail: '5 工位协同', value: '97.6%', progress: 98, tone: 'blue' },
+    { name: '老化房', status: '运行', detail: '62°C 上电', value: '78.0%', progress: 78, tone: 'amber' },
+    { name: '自动校表台', status: '预警', detail: '24 表位 / 3min', value: '86.0%', progress: 86, tone: 'amber' }
+  ],
+  trend: {
+    title: '24H 电表下线曲线',
+    subtitle: 'OUTPUT / WIP',
+    inboundLabel: 'SMT 投板',
+    outboundLabel: '成品下线',
+    labels: timeLabels,
+    inbound: [42, 58, 72, 86, 88, 80, 92, 96, 90, 82, 70, 54],
+    outbound: [38, 52, 66, 80, 84, 76, 88, 92, 86, 78, 66, 50]
+  },
+  alarms: [
+    { time: '17:28', level: '警告', source: 'MES', text: '校表台 7 号工位误差接近阈值', tone: 'amber' },
+    { time: '17:16', level: '提示', source: 'AOI', text: 'L2 拼板检测节拍 12 秒', tone: 'cyan' },
+    { time: '17:02', level: '正常', source: 'QMS', text: '关键工序直通率 99.2%', tone: 'green' },
+    { time: '16:45', level: '异常', source: 'IoT', text: '老化房 3 区温度短时偏高', tone: 'red' }
+  ],
+  dockFlow: {
+    title: '产线节拍调度',
+    subtitle: 'LINE TACT',
+    cellLabels: ['贴片', '总装', '后加工', '异常'],
+    durationLabel: '平均换型时长',
+    utilizationLabel: '产线利用率',
+    incoming: 12,
+    loading: 8,
+    waiting: 3,
+    exception: 1,
+    utilization: '86.5%',
+    avgMinutes: 9
+  }
+};
+
+// 首项即默认展示主体：威胜智能制造中心；其余四类为附加演示模板。
 export const factoryTemplates: FactoryTemplate[] = [
+  meterTemplate,
   warehouseTemplate,
   microgridTemplate,
   substationTemplate,

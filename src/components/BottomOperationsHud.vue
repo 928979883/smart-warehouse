@@ -114,7 +114,8 @@ const flowIcon = computed(() => ({
   warehouse: '🚚',
   microgrid: '🔌',
   substation: '⚡',
-  pump: '💧'
+  pump: '💧',
+  meter: '⚙️'
 }[props.template.scene.kind]));
 
 function buildPoints(values: number[]) {

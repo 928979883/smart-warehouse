@@ -34,7 +34,15 @@ export type EntityKey =
   | 'clear_well'
   | 'pump_group'
   | 'dosing_room'
-  | 'surge_tank';
+  | 'surge_tank'
+  | 'smt_line'
+  | 'plugin_welding'
+  | 'meter_assembly'
+  | 'withstand_test'
+  | 'aging_room'
+  | 'calibration_bench'
+  | 'packing_line'
+  | 'smart_cockpit';
 
 export type ViewMode = 'reset' | 'top' | 'custom';
 

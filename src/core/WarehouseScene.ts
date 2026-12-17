@@ -1394,7 +1394,9 @@ export class WarehouseScene {
       ? [0x16a34a, 0x0ea5e9, 0xf59e0b, 0x64748b]
       : kind === 'substation'
         ? [0xf59e0b, 0xdc2626, 0x38bdf8, 0x475569]
-        : [0x0ea5e9, 0x0891b2, 0x8b5cf6, 0x64748b];
+        : kind === 'meter'
+          ? [0x0ea5e9, 0x22d3ee, 0x8b5cf6, 0x64748b]
+          : [0x0ea5e9, 0x0891b2, 0x8b5cf6, 0x64748b];
 
     this.activeProfile.scene.zoneLabels.forEach((text, index) => {
       const anchor = this.activeProfile.scene.zoneAnchors[index] ?? [0, 0.15, 0];
@@ -1418,6 +1420,9 @@ export class WarehouseScene {
         break;
       case 'pump':
         this.buildPumpProps(parent, accent);
+        break;
+      case 'meter':
+        this.buildMeterProps(parent, accent);
         break;
       default:
         break;
@@ -1655,6 +1660,401 @@ export class WarehouseScene {
       [-11.8, 0.9, -4.7],
       [-2.8, 0.86, -4.7]
     ], 0x7dd3fc, 22, 0.11, 4.6);
+  }
+
+  /** 威胜智能电表一体流车间：SMT → 插件后焊 → 总装 → 耐压/老化/校表 → 包装。 */
+  private buildMeterProps(parent: THREE.Group, accent: string) {
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.34, metalness: 0.74 });
+    const beltMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.86, metalness: 0.12 });
+    const armMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.32, metalness: 0.68 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.38 });
+    const shellMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.62, metalness: 0.08 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x67e8f9, transparent: true, opacity: 0.16,
+      roughness: 0.08, metalness: 0.12, depthWrite: false, side: THREE.DoubleSide
+    });
+    const screenMat = new THREE.MeshBasicMaterial({ color: 0x0891b2, toneMapped: false });
+    const meterMat = new THREE.MeshBasicMaterial({ color: 0xbae6fd, toneMapped: false });
+    const amberMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, toneMapped: false });
+
+    /** 单台工业机柜：主体 + 底座 + 观察窗 + 操作屏 + 散热格栅 + 三色警示灯。 */
+    const cabinet = (w: number, h: number, d: number, x: number, z: number, screen = true, facing: 1 | -1 = 1) => {
+      this.addBox(parent, [w, h, d], [x, h / 2, z], 0x334155, accent);
+      this.addBox(parent, [w * 0.92, 0.14, d * 0.92], [x, 0.07, z], 0x1e293b, accent);
+      const frontZ = z + facing * (d / 2 + 0.014);
+      const win = new THREE.Mesh(
+        new THREE.PlaneGeometry(w * 0.56, h * 0.3),
+        new THREE.MeshBasicMaterial({ color: 0x0b1220, toneMapped: false })
+      );
+      win.position.set(x, h * 0.62, frontZ);
+      if (facing === -1) win.rotation.y = Math.PI;
+      this.addProp(parent, win);
+      if (screen) {
+        const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.26), screenMat);
+        panel.position.set(x + w * 0.32 * facing, h * 0.7, frontZ + facing * 0.008);
+        if (facing === -1) panel.rotation.y = Math.PI;
+        this.addProp(parent, panel);
+      }
+      for (let i = 0; i < 3; i++) {
+        const grille = new THREE.Mesh(new THREE.BoxGeometry(w * 0.5, 0.025, 0.02), frameMat);
+        grille.position.set(x, h * 0.22 + i * 0.08, frontZ);
+        this.addProp(parent, grille);
+      }
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.26, 8), frameMat);
+      pole.position.set(x - w * 0.34, h + 0.13, z);
+      this.addProp(parent, pole);
+      this.createStatusLight(parent, x - w * 0.34, h + 0.3, z, accent);
+    };
+
+    /** 工作台：台面 + 四支腿 + 线边料盒。 */
+    const bench = (w: number, d: number, x: number, z: number, bins = 2) => {
+      this.addBox(parent, [w, 0.1, d], [x, 0.9, z], 0x475569, accent);
+      for (const dx of [-w / 2 + 0.12, w / 2 - 0.12]) {
+        for (const dz of [-d / 2 + 0.12, d / 2 - 0.12]) {
+          this.addBox(parent, [0.09, 0.85, 0.09], [x + dx, 0.43, z + dz], 0x334155, accent);
+        }
+      }
+      for (let i = 0; i < bins; i++) {
+        this.addBox(parent, [0.3, 0.16, 0.24], [x - w / 2 + 0.4 + i * 0.45, 1.03, z - d / 2 + 0.28], 0x0ea5e9, accent);
+      }
+    };
+
+    /** 线边料架：四立柱 + 三层横梁 + 每层料盒。 */
+    const rack = (w: number, d: number, x: number, z: number) => {
+      const postGeo = new THREE.BoxGeometry(0.07, 1.8, 0.07);
+      const shelfGeo = new THREE.BoxGeometry(w, 0.06, d);
+      const binGeo = new THREE.BoxGeometry(w * 0.24, 0.22, d * 0.68);
+      for (const dx of [-w / 2 + 0.06, w / 2 - 0.06]) {
+        for (const dz of [-d / 2 + 0.06, d / 2 - 0.06]) {
+          const post = new THREE.Mesh(postGeo, frameMat);
+          post.position.set(x + dx, 0.9, z + dz);
+          this.addProp(parent, post);
+        }
+      }
+      for (const y of [0.42, 0.98, 1.54]) {
+        const shelf = new THREE.Mesh(shelfGeo, frameMat);
+        shelf.position.set(x, y, z);
+        this.addProp(parent, shelf);
+        for (let i = 0; i < 3; i++) {
+          const bin = new THREE.Mesh(binGeo, darkMat);
+          bin.position.set(x - w * 0.3 + i * w * 0.3, y + 0.14, z);
+          this.addProp(parent, bin);
+        }
+      }
+    };
+
+    /** 悬挂式电子看板：双立柱 + 深色屏框 + 实时数据屏。 */
+    const board = (x: number, z: number, w = 2.2) => {
+      const h = 1.05;
+      this.addBox(parent, [w, h, 0.12], [x, 2.05, z], 0x0f172a, accent);
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.9, h * 0.78), screenMat);
+      face.position.set(x, 2.05, z + 0.07);
+      this.addProp(parent, face);
+      for (const dx of [-w * 0.36, w * 0.36]) {
+        const pole = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.5, 0.08), frameMat);
+        pole.position.set(x + dx, 0.75, z);
+        this.addProp(parent, pole);
+      }
+    };
+
+    /** 六轴协作机器人：底座 + 转台 + 大臂 + 小臂 + 夹爪。 */
+    const robot = (x: number, z: number, mirror: 1 | -1 = 1) => {
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.4, 0.22, 16), frameMat);
+      base.position.set(x, 0.11, z);
+      this.addProp(parent, base);
+      const column = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.9, 12), armMat);
+      column.position.set(x, 0.66, z);
+      this.addProp(parent, column);
+      const upper = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.16, 0.18), armMat);
+      upper.position.set(x + mirror * 0.34, 1.16, z);
+      upper.rotation.z = mirror * 0.42;
+      this.addProp(parent, upper);
+      const fore = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.12, 0.14), armMat);
+      fore.position.set(x + mirror * 0.78, 1.44, z);
+      fore.rotation.z = -mirror * 0.5;
+      this.addProp(parent, fore);
+      const gripper = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.26), darkMat);
+      gripper.position.set(x + mirror * 1.08, 1.2, z);
+      this.addProp(parent, gripper);
+      this.createStatusLight(parent, x, 1.34, z - 0.26, accent);
+    };
+
+    /** 安灯：关键工位的黄色待料 / 复检指示。 */
+    const andon = (x: number, y: number, z: number) => {
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), amberMat);
+      lamp.position.set(x, y, z);
+      this.addProp(parent, lamp);
+    };
+
+    /** 连续辊道输送线：架空带面 + 铝边梁 + 滚轮 + 支腿 + 折点转向台（设备，不是地面标线）。 */
+    const conveyor = (path: [number, number, number][], width = 0.72) => {
+      const y = 0.95;
+      for (let i = 1; i < path.length; i++) {
+        const a = new THREE.Vector3(path[i - 1][0], y, path[i - 1][2]);
+        const b = new THREE.Vector3(path[i][0], y, path[i][2]);
+        const horizontal = Math.abs(b.x - a.x) > Math.abs(b.z - a.z);
+        const length = a.distanceTo(b);
+        if (length < 0.01) continue;
+        const cx = (a.x + b.x) / 2;
+        const cz = (a.z + b.z) / 2;
+        const deckSize: [number, number, number] = horizontal ? [length, 0.08, width] : [width, 0.08, length];
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(...deckSize), beltMat);
+        deck.position.set(cx, y, cz);
+        deck.castShadow = true;
+        this.addProp(parent, deck);
+        const railSize: [number, number, number] = horizontal ? [length, 0.12, 0.06] : [0.06, 0.12, length];
+        const railGeo = new THREE.BoxGeometry(...railSize);
+        for (const side of [-1, 1]) {
+          const rail = new THREE.Mesh(railGeo, frameMat);
+          if (horizontal) rail.position.set(cx, y + 0.1, cz + side * (width / 2 + 0.03));
+          else rail.position.set(cx + side * (width / 2 + 0.03), y + 0.1, cz);
+          this.addProp(parent, rail);
+        }
+        const rollerCount = Math.max(2, Math.floor(length / 0.62));
+        const rollerGeo = new THREE.CylinderGeometry(0.045, 0.045, width * 0.86, 8);
+        for (let r = 0; r < rollerCount; r++) {
+          const t = (r + 0.5) / rollerCount;
+          const roller = new THREE.Mesh(rollerGeo, frameMat);
+          roller.position.set(a.x + (b.x - a.x) * t, y + 0.06, a.z + (b.z - a.z) * t);
+          if (horizontal) roller.rotation.x = Math.PI / 2;
+          else roller.rotation.z = Math.PI / 2;
+          this.addProp(parent, roller);
+        }
+        const legCount = Math.max(2, Math.floor(length / 2.2));
+        const legGeo = new THREE.BoxGeometry(0.07, 0.9, 0.07);
+        for (let l = 0; l <= legCount; l++) {
+          const t = l / legCount;
+          for (const side of [-1, 1]) {
+            const leg = new THREE.Mesh(legGeo, frameMat);
+            leg.position.set(
+              a.x + (b.x - a.x) * t + (horizontal ? 0 : side * width * 0.42),
+              0.45,
+              a.z + (b.z - a.z) * t + (horizontal ? side * width * 0.42 : 0)
+            );
+            this.addProp(parent, leg);
+          }
+        }
+      }
+      const turnGeo = new THREE.CylinderGeometry(width * 0.62, width * 0.62, 0.06, 16);
+      path.forEach(([x, , z]) => {
+        const turntable = new THREE.Mesh(turnGeo, frameMat);
+        turntable.position.set(x, y + 0.05, z);
+        this.addProp(parent, turntable);
+      });
+    };
+
+    /** 在制品（电表壳体）沿整条 U 形线匀速流转，替代抽象的空中光点。 */
+    const addWipCarriers = (path: [number, number, number][], count: number) => {
+      const vectors = path.map((point) => new THREE.Vector3(...point));
+      const segmentLengths: number[] = [];
+      let totalLength = 0;
+      for (let i = 1; i < vectors.length; i++) {
+        const length = vectors[i].distanceTo(vectors[i - 1]);
+        segmentLengths.push(length);
+        totalLength += length;
+      }
+      if (totalLength <= 0) return;
+      const bodyGeo = new THREE.BoxGeometry(0.3, 0.16, 0.22);
+      const windowGeo = new THREE.PlaneGeometry(0.16, 0.1);
+      for (let i = 0; i < count; i++) {
+        const carrier = new THREE.Mesh(bodyGeo, shellMat);
+        const display = new THREE.Mesh(windowGeo, meterMat);
+        display.rotation.x = -Math.PI / 2;
+        display.position.y = 0.081;
+        carrier.add(display);
+        parent.add(carrier);
+        this.flowMarkers.push({
+          mesh: carrier,
+          points: vectors,
+          segmentLengths,
+          totalLength,
+          speed: 3.4,
+          phase: i / count
+        });
+      }
+    };
+
+    // 整条 U 形一体流线：北侧 SMT / 插件、东侧折返、南侧总装 / 后加工，宽度仅 0.72 且架空 0.95m。
+    const beltPath: [number, number, number][] = [
+      [-13.8, 0.95, -5.6],
+      [-2.8, 0.95, -5.6],
+      [1.2, 0.95, -5.6],
+      [11.6, 0.95, -5.6],
+      [11.6, 0.95, 5.4],
+      [1.2, 0.95, 5.4],
+      [-2.8, 0.95, 5.4],
+      [-13.2, 0.95, 5.4]
+    ];
+    conveyor(beltPath);
+    addWipCarriers(beltPath.map(([x, , z]): [number, number, number] => [x, 1.12, z]), 30);
+
+    // 西北 SMT 电装区：印刷 → SPI → 双贴片 → 回流焊 依次联机，AOI/FCT/覆膜退到第二排。
+    this.beginDevice(parent, 'smt_line');
+    cabinet(1.8, 1.3, 1.2, -13.2, -6.8);
+    cabinet(1.4, 1.2, 1.0, -10.9, -6.8);
+    cabinet(2.0, 1.4, 1.2, -8.3, -6.8);
+    cabinet(2.0, 1.4, 1.2, -5.7, -6.8);
+    cabinet(2.4, 1.15, 1.1, -3.7, -6.8, false);
+    cabinet(1.6, 1.5, 1.0, -12.2, -4.4, false);
+    bench(1.8, 0.9, -9.3, -4.4, 2);
+    bench(1.4, 0.9, -6.2, -4.4, 1);
+    rack(1.8, 0.7, -3.8, -4.4);
+    rack(2.4, 0.7, -8.6, -8.4);
+    this.endDevice();
+
+    // 东北插件后焊区：双自动插件 → 波峰焊 → FCT 复检，第二排是补焊台与板件周转料架。
+    this.beginDevice(parent, 'plugin_welding');
+    cabinet(1.8, 1.5, 1.1, 2.0, -6.8);
+    cabinet(1.8, 1.5, 1.1, 4.2, -6.8);
+    cabinet(2.6, 1.3, 1.2, 7.2, -6.8, false);
+    cabinet(1.8, 1.2, 1.0, 10.2, -6.8);
+    bench(2.0, 0.9, 2.6, -4.4, 2);
+    bench(1.6, 0.9, 5.4, -4.4, 1);
+    rack(2.2, 0.7, 8.6, -4.4);
+    andon(7.2, 1.45, -6.8);
+    this.endDevice();
+
+    // 东南总装区：装壳工作台 + 两台锁螺丝协作机器人（带安全围栏）+ 点胶除尘柜。
+    this.beginDevice(parent, 'meter_assembly');
+    bench(2.0, 0.9, 2.2, 6.9, 2);
+    bench(2.0, 0.9, 5.0, 6.9, 2);
+    robot(7.6, 6.9, 1);
+    robot(9.8, 6.9, -1);
+    this.addSafetyFence(parent, 8.6, 7.0, 4.0, 1.8);
+    cabinet(1.2, 1.3, 0.9, 11.3, 6.9, false, -1);
+    rack(2.4, 0.6, 3.4, 8.2);
+    rack(2.4, 0.6, 8.4, 8.2);
+    // 北侧半成品托盘缓存与点检工位，避免分区留下大片空场。
+    for (const x of [2.0, 5.0, 8.0, 11.0]) {
+      this.addBox(parent, [1.3, 0.14, 1.0], [x, 0.07, 2.7], 0x475569, accent);
+      for (let i = 0; i < 3; i++) {
+        this.addBox(parent, [0.36, 0.32, 0.34], [x - 0.4 + i * 0.4, 0.3, 2.7], 0xa8a29e, accent);
+      }
+    }
+    bench(1.8, 0.8, 3.5, 4.2, 1);
+    bench(1.8, 0.8, 8.5, 4.2, 1);
+    this.endDevice();
+
+    // 西南后加工区：4kV 耐压柜靠近分区西端，黄色安灯标出高压测试工位。
+    this.beginDevice(parent, 'withstand_test');
+    cabinet(1.3, 1.9, 1.0, -13.6, 7.2, true, -1);
+    andon(-13.6, 2.1, 7.2);
+    this.endDevice();
+
+    // 老化房：半透明壳体 + 铝框立柱 + 三排双层上电货架，货架上排布待老化电表。
+    this.beginDevice(parent, 'aging_room');
+    const agingShell = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.2, 2.4), glassMat);
+    agingShell.position.set(-10.6, 1.1, 7.2);
+    this.addProp(parent, agingShell);
+    for (const dx of [-1.86, 1.86]) {
+      for (const dz of [-1.16, 1.16]) {
+        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.07, 2.2, 0.07), frameMat);
+        mullion.position.set(-10.6 + dx, 1.1, 7.2 + dz);
+        this.addProp(parent, mullion);
+      }
+    }
+    for (const dz of [-0.7, 0, 0.7]) {
+      for (const y of [0.78, 1.48]) {
+        this.addBox(parent, [3.2, 0.08, 0.5], [-10.6, y, 7.2 + dz], 0x334155, accent);
+        for (let i = 0; i < 6; i++) {
+          const meter = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.26, 0.12), meterMat);
+          meter.position.set(-11.9 + i * 0.52, y + 0.17, 7.2 + dz);
+          this.addProp(parent, meter);
+        }
+      }
+    }
+    this.addBox(parent, [1.2, 0.4, 1.0], [-10.6, 2.4, 7.2], 0x1e293b, accent);
+    this.createStatusLight(parent, -10.6, 2.72, 7.2, accent);
+    this.endDevice();
+
+    // 自动校表台：3×8 共 24 个表位，台后是校表软件大屏与复检安灯。
+    this.beginDevice(parent, 'calibration_bench');
+    this.addBox(parent, [2.8, 0.9, 1.1], [-6.8, 0.45, 7.2], 0x334155, accent);
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 8; col++) {
+        const meter = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.26, 0.1), meterMat);
+        meter.position.set(-8.05 + col * 0.3, 1.08, 6.95 + row * 0.35);
+        this.addProp(parent, meter);
+      }
+    }
+    const calScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.7), screenMat);
+    calScreen.position.set(-6.8, 1.55, 6.63);
+    calScreen.rotation.y = Math.PI;
+    this.addProp(parent, calScreen);
+    for (const dx of [-0.9, 0.9]) {
+      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.7, 0.07), frameMat);
+      pole.position.set(-6.8 + dx, 1.25, 6.63);
+      this.addProp(parent, pole);
+    }
+    andon(-5.5, 1.35, 7.2);
+    this.endDevice();
+
+    // 包装线：装箱机 + 三只成品箱 + 码垛机器人，成品沿输送线出区。
+    this.beginDevice(parent, 'packing_line');
+    this.addBox(parent, [2.2, 0.9, 1.0], [-4.3, 0.45, 7.2], 0x334155, accent);
+    for (let i = 0; i < 3; i++) {
+      this.addBox(parent, [0.42, 0.42, 0.42], [-5.0 + i * 0.7, 1.11, 7.2], 0xa8a29e, accent);
+    }
+    robot(-2.9, 7.2, -1);
+    this.createStatusLight(parent, -4.3, 1.2, 7.2, accent);
+    // 成品托盘缓存区与 QA 抽检台填充分区北侧空场。
+    for (const x of [-12.8, -9.8, -6.8, -3.8]) {
+      this.addBox(parent, [1.3, 0.14, 1.0], [x, 0.07, 2.7], 0x475569, accent);
+      for (let i = 0; i < 3; i++) {
+        this.addBox(parent, [0.36, 0.32, 0.34], [x - 0.4 + i * 0.4, 0.3, 2.7], 0xa8a29e, accent);
+      }
+    }
+    bench(1.8, 0.8, -11.5, 4.2, 1);
+    bench(1.8, 0.8, -6.0, 4.2, 1);
+    this.endDevice();
+
+    // 中央场坪：30㎡ 玻璃智能驾驶舱，用铝框分格而非一整块半透明色块。
+    this.beginDevice(parent, 'smart_cockpit');
+    this.addBox(parent, [3.7, 0.12, 3.1], [-1.2, 0.06, -0.2], 0x1e293b, accent);
+    const cockpitGlass = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.0, 3.0), glassMat);
+    cockpitGlass.position.set(-1.2, 1.06, -0.2);
+    this.addProp(parent, cockpitGlass);
+    for (const dx of [-1.78, 0, 1.78]) {
+      for (const dz of [-1.48, 1.48]) {
+        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.0, 0.06), frameMat);
+        mullion.position.set(-1.2 + dx, 1.06, -0.2 + dz);
+        this.addProp(parent, mullion);
+      }
+    }
+    this.addBox(parent, [1.4, 0.7, 0.6], [-1.2, 0.41, 0.3], 0x334155, accent);
+    for (let i = 0; i < 3; i++) {
+      const monitor = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.3), screenMat);
+      monitor.position.set(-1.72 + i * 0.52, 0.95, 0.62);
+      monitor.rotation.x = -0.35;
+      this.addProp(parent, monitor);
+    }
+    const screen = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.9, 1.0),
+      new THREE.MeshBasicMaterial({ color: 0x0891b2, transparent: true, opacity: 0.86, side: THREE.DoubleSide, toneMapped: false })
+    );
+    screen.position.set(-1.2, 1.42, -1.68);
+    this.addProp(parent, screen);
+    this.createStatusLight(parent, -1.2, 2.22, -0.2, accent);
+    this.endDevice();
+
+    // 两块电子看板位于分区交界，投影不落在任何分区铭牌上。
+    board(0, -7.9);
+    board(0, 7.9);
+
+    // 两台线边 AGV 配送车：车身 + 载料托盘 + 车轮 + 警示灯，不形成地面道路。
+    for (const [x, z] of [[-1.2, 4.6], [4.8, -3.2]] as [number, number][]) {
+      this.addBox(parent, [1.1, 0.3, 0.75], [x, 0.28, z], 0x1e293b, accent);
+      this.addBox(parent, [0.7, 0.18, 0.5], [x, 0.52, z], 0x0ea5e9, accent);
+      for (const dx of [-0.42, 0.42]) {
+        for (const dz of [-0.3, 0.3]) {
+          const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.06, 10), darkMat);
+          wheel.rotation.z = Math.PI / 2;
+          wheel.position.set(x + dx, 0.1, z + dz);
+          this.addProp(parent, wheel);
+        }
+      }
+      andon(x, 0.7, z);
+    }
   }
 
   private updateLowFreqProps() {

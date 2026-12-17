@@ -179,14 +179,16 @@ const dockIcon = computed(() => ({
   warehouse: '🚛',
   microgrid: '⚡',
   substation: '🔌',
-  pump: '💧'
+  pump: '💧',
+  meter: '🏭'
 }[props.template.scene.kind]));
 
 const conditionIcon = computed(() => ({
   warehouse: '❄️',
   microgrid: '🔋',
   substation: '🌡️',
-  pump: '💧'
+  pump: '💧',
+  meter: '📊'
 }[props.template.scene.kind]));
 
 const deviceHealth = computed(() => {

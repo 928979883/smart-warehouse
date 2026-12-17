@@ -16,10 +16,10 @@
 
     <!-- 中间：平台主标题与科技装饰轨 -->
     <div class="header-center-group">
-      <div class="main-title">数字孪生管控平台</div>
+      <div class="main-title">威胜智能制造数字孪生</div>
       <div class="sub-title-track">
         <span class="track-deco-left"></span>
-        <span class="sub-title">DIGITAL TWIN CONTROL PLATFORM</span>
+        <span class="sub-title">WASION SMART METER DIGITAL TWIN</span>
         <span class="track-deco-right"></span>
       </div>
     </div>
